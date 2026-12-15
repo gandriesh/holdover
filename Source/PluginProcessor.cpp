@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "PluginEditor.h"
 
 namespace
 {
@@ -275,6 +276,9 @@ void HoldoverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     }
 
     const auto params = readParams();
+    uiNum.store (t.num, std::memory_order_relaxed);
+    uiDen.store (t.den, std::memory_order_relaxed);
+    uiBlockTimeMs.store (juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed);
     float* L = buffer.getWritePointer (0);
     float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
     if (R != nullptr)
@@ -385,7 +389,7 @@ void HoldoverProcessor::setStateInformation (const void* data, int sizeInBytes)
 
 juce::AudioProcessorEditor* HoldoverProcessor::createEditor()
 {
-    return new juce::GenericAudioProcessorEditor (*this);
+    return new HoldoverEditor (*this);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

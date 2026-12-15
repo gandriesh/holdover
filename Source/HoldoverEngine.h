@@ -89,6 +89,33 @@ class Engine
 public:
     BandOverride overrides[kMaxBands];
 
+    // --- for the editor (read from the message thread) ---
+    std::atomic<double> uiPpq { 0.0 };  // quarter position at the start of the last block
+    std::atomic<double> uiBpm { 120.0 };
+
+    // Same pattern maths as the audio thread, computed from parameters only.
+    bool uiStepOn (const Params& p, int b, int N, int num, int den, int64_t step) const
+    {
+        N = std::clamp (N, kMinBands, kMaxBands);
+        b = std::clamp (b, 0, N - 1);
+        const auto& o = overrides[b];
+        const int grp = std::min (2, b * 3 / N);
+        const double barQuarters = std::max (1, num) * 4.0 / std::max (1, den);
+        const int64_t stepsPerBar = std::max<int64_t> (1, (int64_t) std::llround (barQuarters * p.stepsPerQuarter));
+        const int bMin = std::clamp (std::min (p.barsMin, p.barsMax), 1, 16);
+        const int bMax = std::clamp (std::max (p.barsMin, p.barsMax), 1, 16);
+        const int bars = bMin + std::min (bMax - bMin, (int) (rand01 ((uint32_t) p.patternSeed, (uint32_t) b, 11u) * (float) (bMax - bMin + 1)));
+        const int64_t loop = std::max<int64_t> (1, bars * stepsPerBar);
+        const uint32_t seed = (uint32_t) p.patternSeed * 7919u + (uint32_t) o.seed.load (std::memory_order_relaxed) * 104729u;
+        const float dens = std::clamp (p.density + p.groupDensity[grp] + o.density.load (std::memory_order_relaxed), 0.0f, 1.0f);
+        int64_t ls = step % loop;
+        if (ls < 0) ls += loop;
+        const uint32_t lsu = (uint32_t) ls;
+        const bool own = rand01 (seed, (uint32_t) b, lsu ^ 0xABCDu) < p.variation;
+        const float r = own ? rand01 (seed, (uint32_t) b + 1000u, lsu) : rand01 ((uint32_t) p.patternSeed, 77777u, lsu);
+        return r < dens;
+    }
+
     void prepare (double sampleRate)
     {
         sr = sampleRate;
@@ -121,6 +148,8 @@ public:
         const double bpm = std::clamp (t.bpm > 0 ? t.bpm : 120.0, 20.0, 999.0);
         const double qps = bpm / 60.0 / sr; // quarters per sample
         double ppq = t.hostPlaying ? t.ppq : internalPpq;
+        uiPpq.store (ppq, std::memory_order_relaxed);
+        uiBpm.store (bpm, std::memory_order_relaxed);
 
         const int bufLen = (int) delayBuf[0].size();
         const double target = std::clamp (p.delayQuarters * 60.0 / bpm * sr, 1.0, (double) bufLen - 4.0);

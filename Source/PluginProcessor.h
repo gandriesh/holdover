@@ -34,11 +34,15 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
 
+    holdover::Params readParams() const;
+    const holdover::Engine& getEngine() const { return engine; }
+    std::atomic<int> uiNum { 4 }, uiDen { 4 };
+    std::atomic<double> uiBlockTimeMs { 0.0 };
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void parameterChanged (const juce::String& id, float newValue) override;
     void timerCallback() override;
-    holdover::Params readParams() const;
 
     holdover::Engine engine;
     std::atomic<int> editBandShown { -1 };

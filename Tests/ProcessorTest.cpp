@@ -52,6 +52,27 @@ int main()
         check ((int) getP (q, "bseed") == 7, "band 9 variant restored from saved state");
         check ((int) getP (q, "bands") == 40, "bands restored");
     }
+    {
+        // render the editor to PNG (visual check)
+        HoldoverProcessor p;
+        p.setPlayConfigDetails (2, 2, 48000, 512);
+        p.prepareToPlay (48000, 512);
+        setP (p, "tubeon", 1); setP (p, "verbon", 1); setP (p, "feedback", 0.6f);
+        juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi;
+        for (int k = 0; k < 40; ++k) { buf.clear(); p.processBlock (buf, midi); }
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
+        for (auto scale : { 1.0f, 0.75f })
+        {
+            ed->setSize ((int) (1200 * scale), (int) (860 * scale));
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            juce::File f ("/home/claude/editor_" + juce::String (scale, 2) + ".png");
+            f.deleteFile();
+            juce::FileOutputStream os (f);
+            juce::PNGImageFormat().writeImageToStream (img, os);
+            check (img.getWidth() == (int) (1200 * scale), "editor renders");
+        }
+    }
     printf (fails ? "FAILED\n" : "ALL PASSED\n");
     return fails;
 }

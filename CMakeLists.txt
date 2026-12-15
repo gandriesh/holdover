@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 
-project(Holdover VERSION 0.2.0)
+project(Holdover VERSION 0.3.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -41,7 +41,10 @@ juce_add_plugin(Holdover
     VST3_CATEGORIES Fx Delay
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
-target_sources(Holdover PRIVATE Source/PluginProcessor.cpp)
+juce_add_binary_data(HoldoverData SOURCES Resources/HoldoverSerif.ttf Resources/ShareTechMono-Regular.ttf)
+set_target_properties(HoldoverData PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+target_sources(Holdover PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 
 target_compile_definitions(Holdover PUBLIC
     JUCE_WEB_BROWSER=0
@@ -50,12 +53,12 @@ target_compile_definitions(Holdover PUBLIC
     JUCE_DISPLAY_SPLASH_SCREEN=0)
 
 target_link_libraries(Holdover
-    PRIVATE juce::juce_audio_utils juce::juce_dsp
+    PRIVATE HoldoverData juce::juce_audio_utils juce::juce_dsp
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 
 if(HOLDOVER_TESTS)
     juce_add_console_app(HoldoverTests PRODUCT_NAME "HoldoverTests")
-    target_sources(HoldoverTests PRIVATE Tests/ProcessorTest.cpp Source/PluginProcessor.cpp)
+    target_sources(HoldoverTests PRIVATE Tests/ProcessorTest.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
     target_compile_definitions(HoldoverTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
-    target_link_libraries(HoldoverTests PRIVATE juce::juce_audio_utils juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)
+    target_link_libraries(HoldoverTests PRIVATE HoldoverData juce::juce_audio_utils juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)
 endif()
