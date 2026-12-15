@@ -16,6 +16,14 @@ int main()
         float peak = 0; bool finite = true;
         for (int bands : { 3, 128, 40 })
         {
+            const bool fx = bands == 128;
+            for (auto* id : { "tubeon", "wobon", "compon", "verbon" }) setP (p, id, fx ? 1.0f : 0.0f);
+            if (fx)
+            {
+                setP (p, "tubedrive", 24.0f); setP (p, "wow", 1.0f); setP (p, "flutter", 1.0f); setP (p, "wobtarget", 1.0f);
+                setP (p, "compmakeup", 24.0f); setP (p, "comppos", 1.0f); setP (p, "verbdecay", 1.0f); setP (p, "verbmix", 1.0f);
+                setP (p, "verbtype", (float) (bands % 2));
+            }
             setP (p, "bands", (float) bands); setP (p, "resonance", 1.0f); setP (p, "feedback", 1.0f);
             for (int k = 0; k < 200; ++k)
             {
@@ -24,7 +32,7 @@ int main()
                 for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) { float v = buf.getSample (c, i); finite &= std::isfinite (v); peak = std::max (peak, std::abs (v)); }
             }
         }
-        check (finite, "output finite at max resonance+feedback, band count changes");
+        check (finite, "output finite: max resonance+feedback, all effects maxed, band count changes");
         printf ("     peak=%.2f\n", peak);
         check (peak < 20.0f, "feedback stays bounded");
 

@@ -115,6 +115,41 @@ juce::AudioProcessorValueTreeState::ParameterLayout HoldoverProcessor::createLay
     add (std::make_unique<APF> (PID { "brel", 1 }, "Band Fade Out x", multRange(), 1.0f, multAttr()));
     add (std::make_unique<API> (PID { "bseed", 1 }, "Band Rhythm Variant", 0, 99, 0));
 
+    // Tube saturation
+    add (std::make_unique<APB> (PID { "tubeon", 1 }, "Tube On", false));
+    add (std::make_unique<APF> (PID { "tubedrive", 1 }, "Tube Drive", NR (0.0f, 24.0f), 6.0f,
+                                juce::AudioParameterFloatAttributes().withLabel ("dB")));
+    add (std::make_unique<APF> (PID { "tubewarmth", 1 }, "Tube Warmth", NR (0.0f, 1.0f), 0.5f, pctAttr()));
+
+    // Tape wobble
+    add (std::make_unique<APB> (PID { "wobon", 1 }, "Wobble On", false));
+    add (std::make_unique<APF> (PID { "wow", 1 }, "Wow", NR (0.0f, 1.0f), 0.3f, pctAttr()));
+    add (std::make_unique<APF> (PID { "wowrate", 1 }, "Wow Rate", hzRange (0.1f, 4.0f), 0.6f,
+                                juce::AudioParameterFloatAttributes().withLabel ("Hz")));
+    add (std::make_unique<APF> (PID { "flutter", 1 }, "Flutter", NR (0.0f, 1.0f), 0.2f, pctAttr()));
+    add (std::make_unique<APC> (PID { "wobtarget", 1 }, "Wobble Target", juce::StringArray { "Delay repeats", "Whole output" }, 0));
+
+    // Compressor
+    add (std::make_unique<APB> (PID { "compon", 1 }, "Comp On", false));
+    add (std::make_unique<APF> (PID { "compthr", 1 }, "Comp Threshold", NR (-48.0f, 0.0f), -18.0f,
+                                juce::AudioParameterFloatAttributes().withLabel ("dB")));
+    add (std::make_unique<APF> (PID { "compratio", 1 }, "Comp Ratio", msRange (1.0f, 20.0f, 4.0f), 3.0f,
+                                juce::AudioParameterFloatAttributes().withLabel (":1")));
+    add (std::make_unique<APF> (PID { "compatt", 1 }, "Comp Attack", msRange (0.1f, 200.0f, 10.0f), 10.0f, msAttr()));
+    add (std::make_unique<APF> (PID { "comprel", 1 }, "Comp Release", msRange (10.0f, 2000.0f, 150.0f), 120.0f, msAttr()));
+    add (std::make_unique<APF> (PID { "compmakeup", 1 }, "Comp Makeup", NR (0.0f, 24.0f), 0.0f,
+                                juce::AudioParameterFloatAttributes().withLabel ("dB")));
+    add (std::make_unique<APC> (PID { "comppos", 1 }, "Comp Position", juce::StringArray { "Wet only", "Whole output" }, 0));
+
+    // Reverb
+    add (std::make_unique<APB> (PID { "verbon", 1 }, "Reverb On", false));
+    add (std::make_unique<APC> (PID { "verbtype", 1 }, "Reverb Type", juce::StringArray { "Plate", "Spring" }, 0));
+    add (std::make_unique<APF> (PID { "verbsize", 1 }, "Reverb Size", NR (0.0f, 1.0f), 0.5f, pctAttr()));
+    add (std::make_unique<APF> (PID { "verbdecay", 1 }, "Reverb Decay", NR (0.0f, 1.0f), 0.5f, pctAttr()));
+    add (std::make_unique<APF> (PID { "verbdamp", 1 }, "Reverb Damping", NR (0.0f, 1.0f), 0.5f, pctAttr()));
+    add (std::make_unique<APF> (PID { "verbpre", 1 }, "Reverb Pre-delay", NR (0.0f, 100.0f), 10.0f, msAttr()));
+    add (std::make_unique<APF> (PID { "verbmix", 1 }, "Reverb Amount", NR (0.0f, 1.0f), 0.3f, pctAttr()));
+
     // Output
     add (std::make_unique<APF> (PID { "mix", 1 }, "Dry/Wet", NR (0.0f, 1.0f), 0.5f, pctAttr()));
     add (std::make_unique<APF> (PID { "output", 1 }, "Output", NR (-60.0f, 12.0f), 0.0f, dbAttr()));
@@ -190,6 +225,28 @@ holdover::Params HoldoverProcessor::readParams() const
         p.groupAttack[g] = f ((id + "att").toRawUTF8());
         p.groupRelease[g] = f ((id + "rel").toRawUTF8());
     }
+    p.tubeOn = f ("tubeon") > 0.5f;
+    p.tubeDrive = juce::Decibels::decibelsToGain (f ("tubedrive"));
+    p.tubeWarmth = f ("tubewarmth");
+    p.wobbleOn = f ("wobon") > 0.5f;
+    p.wow = f ("wow");
+    p.wowRate = f ("wowrate");
+    p.flutter = f ("flutter");
+    p.wobbleAll = i ("wobtarget") == 1;
+    p.compOn = f ("compon") > 0.5f;
+    p.compThr = f ("compthr");
+    p.compRatio = f ("compratio");
+    p.compAtt = f ("compatt");
+    p.compRel = f ("comprel");
+    p.compMakeup = f ("compmakeup");
+    p.compMaster = i ("comppos") == 1;
+    p.verbOn = f ("verbon") > 0.5f;
+    p.verbType = i ("verbtype");
+    p.verbSize = f ("verbsize");
+    p.verbDecay = f ("verbdecay");
+    p.verbDamp = f ("verbdamp");
+    p.verbPre = f ("verbpre");
+    p.verbMix = f ("verbmix");
     p.mix = f ("mix");
     p.output = dbToGain (f ("output"));
     return p;

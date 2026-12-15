@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include "HoldoverEffects.h"
 
 namespace holdover
 {
@@ -42,6 +43,12 @@ struct Params
     float groupLevel[3] = { 1, 1, 1 };     // linear
     float groupAttack[3] = { 1, 1, 1 };    // multiplier
     float groupRelease[3] = { 1, 1, 1 };   // multiplier
+
+    // colour
+    bool tubeOn = false;  float tubeDrive = 2.0f, tubeWarmth = 0.5f;
+    bool wobbleOn = false; float wow = 0.3f, flutter = 0.2f, wowRate = 0.6f; bool wobbleAll = false;
+    bool compOn = false;  float compThr = -18, compRatio = 3, compAtt = 10, compRel = 120, compMakeup = 0; bool compMaster = false;
+    bool verbOn = false;  int verbType = 0; float verbSize = 0.5f, verbDecay = 0.5f, verbDamp = 0.5f, verbPre = 10.0f, verbMix = 0.3f;
 
     float mix = 0.5f;    // 0..1
     float output = 1.0f; // linear
@@ -89,6 +96,8 @@ public:
         for (auto& d : delayBuf) d.assign ((size_t) len, 0.0f);
         writePos = 0;
         delaySmoothed = -1.0;
+        tube.prepare (sr); wobble.prepare (sr); wobbleLine.prepare (sr);
+        comp.prepare (sr); plate.prepare (sr); spring.prepare (sr);
         internalPpq = 0.0;
         reset();
     }
@@ -123,19 +132,34 @@ public:
         const float mix = std::clamp (p.mix, 0.0f, 1.0f);
         const float gateLen = std::clamp (p.gate, 0.02f, 1.0f);
 
+        tube.setup (p.tubeDrive, p.tubeWarmth);
+        wobble.setup (p.wobbleOn ? p.wow : 0.0f, p.wobbleOn ? p.flutter : 0.0f, p.wowRate);
+        comp.setup (p.compThr, p.compRatio, p.compAtt, p.compRel, p.compMakeup);
+        if (p.verbType == 0) plate.setup (p.verbSize, p.verbDecay, p.verbDamp, p.verbPre);
+        else spring.setup (p.verbSize, p.verbDecay, p.verbDamp);
+        const bool wobbleDelay = p.wobbleOn && ! p.wobbleAll;
+        const bool wobbleOut = p.wobbleOn && p.wobbleAll;
+
         for (int i = 0; i < n; ++i)
         {
             delaySmoothed += (target - delaySmoothed) * dSmooth;
             const float inL = L[i], inR = R[i];
 
-            // read delay (linear interpolation)
-            double rp = (double) writePos - delaySmoothed;
-            if (rp < 0) rp += bufLen;
-            const int i0 = (int) rp;
-            const int i1 = (i0 + 1) % bufLen;
-            const float fr = (float) (rp - i0);
-            const float dL = delayBuf[0][i0] + fr * (delayBuf[0][i1] - delayBuf[0][i0]);
-            const float dR = delayBuf[1][i0] + fr * (delayBuf[1][i1] - delayBuf[1][i0]);
+            float wobL = 0, wobR = 0;
+            if (p.wobbleOn) wobble.tick (wobL, wobR);
+
+            // read delay (linear interpolation), tape wobble modulates the read head
+            auto readDelay = [&] (int ch, double extra)
+            {
+                double rp = (double) writePos - std::max (2.0, delaySmoothed + extra);
+                while (rp < 0) rp += bufLen;
+                const int i0 = (int) rp;
+                const int i1 = (i0 + 1) % bufLen;
+                const float fr = (float) (rp - i0);
+                return delayBuf[ch][i0] + fr * (delayBuf[ch][i1] - delayBuf[ch][i0]);
+            };
+            const float dL = readDelay (0, wobbleDelay ? wobL : 0.0);
+            const float dR = readDelay (1, wobbleDelay ? wobR : 0.0);
 
             const double steps = (ppq + i * qps) * spq; // global step position
             const double pair = std::floor (steps * 0.5);
@@ -184,6 +208,12 @@ public:
                 pR += br * c.gain;
             }
 
+            if (p.tubeOn)
+            {
+                wL = tube.process (wL, 0);
+                wR = tube.process (wR, 1);
+            }
+
             float wrL, wrR;
             if (p.hold)
             {
@@ -200,9 +230,23 @@ public:
             delayBuf[1][writePos] = wrR;
             if (++writePos >= bufLen) writePos = 0;
 
+            if (p.compOn && ! p.compMaster) comp.process (wL, wR);
+            if (p.verbOn)
+            {
+                float rl, rr;
+                if (p.verbType == 0) plate.process (wL, wR, rl, rr);
+                else spring.process (wL, wR, rl, rr);
+                wL += rl * p.verbMix;
+                wR += rr * p.verbMix;
+            }
+
             const float oL = softLimit (wL), oR = softLimit (wR);
-            L[i] = (inL * (1.0f - mix) + oL * mix) * p.output;
-            R[i] = (inR * (1.0f - mix) + oR * mix) * p.output;
+            float outL = inL * (1.0f - mix) + oL * mix;
+            float outR = inR * (1.0f - mix) + oR * mix;
+            if (p.compOn && p.compMaster) comp.process (outL, outR);
+            if (wobbleOut) wobbleLine.process (outL, outR, wobL, wobR);
+            L[i] = softLimit (outL) * p.output;
+            R[i] = softLimit (outR) * p.output;
         }
 
         internalPpq = ppq + n * qps;
@@ -312,6 +356,12 @@ private:
     }
 
     double sr = 48000.0;
+    TubeSaturator tube;
+    TapeWobble wobble;
+    WobbleLine wobbleLine;
+    Compressor comp;
+    PlateReverb plate;
+    SpringReverb spring;
     std::vector<float> delayBuf[2];
     int writePos = 0;
     double delaySmoothed = -1.0;
