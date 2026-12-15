@@ -16,6 +16,7 @@ struct Params
 {
     // delay
     double delayQuarters = 0.75; // delay time in quarter notes
+    float glideSec = 0.6f;       // tape-style time change: how long the read head takes to settle
     float feedback = 0.5f;       // 0..1
     bool fbPreGate = false;      // feedback taken before (true) or after (false) the gates
     bool hold = false;           // freeze delay buffer
@@ -123,8 +124,9 @@ public:
         for (auto& d : delayBuf) d.assign ((size_t) len, 0.0f);
         writePos = 0;
         delaySmoothed = -1.0;
+        delayStage1 = -1.0;
         tube.prepare (sr); wobble.prepare (sr); wobbleLine.prepare (sr);
-        comp.prepare (sr); plate.prepare (sr); spring.prepare (sr);
+        comp.prepare (sr); plate.prepare (sr); spring.prepare (sr); space.prepare (sr);
         internalPpq = 0.0;
         reset();
     }
@@ -152,9 +154,12 @@ public:
         uiBpm.store (bpm, std::memory_order_relaxed);
 
         const int bufLen = (int) delayBuf[0].size();
-        const double target = std::clamp (p.delayQuarters * 60.0 / bpm * sr, 1.0, (double) bufLen - 4.0);
-        if (delaySmoothed < 0) delaySmoothed = target;
-        const double dSmooth = 1.0 - std::exp (-1.0 / (0.05 * sr));
+        const double target = std::clamp (p.delayQuarters * 60.0 / bpm * sr, 4.0, (double) bufLen - 8.0);
+        if (delaySmoothed < 0) { delaySmoothed = target; delayStage1 = target; }
+        // two cascaded one-poles: the read head speeds up and slows down smoothly,
+        // so a time change bends the pitch like a tape delay instead of jumping
+        const double tau = std::max (0.005, (double) p.glideSec / 3.0);
+        const double dSmooth = 1.0 - std::exp (-1.0 / (tau * sr));
 
         const double spq = (double) p.stepsPerQuarter;
         const float fb = std::clamp (p.feedback, 0.0f, 1.0f);
@@ -165,27 +170,33 @@ public:
         wobble.setup (p.wobbleOn ? p.wow : 0.0f, p.wobbleOn ? p.flutter : 0.0f, p.wowRate);
         comp.setup (p.compThr, p.compRatio, p.compAtt, p.compRel, p.compMakeup);
         if (p.verbType == 0) plate.setup (p.verbSize, p.verbDecay, p.verbDamp, p.verbPre);
-        else spring.setup (p.verbSize, p.verbDecay, p.verbDamp);
+        else if (p.verbType == 1) spring.setup (p.verbSize, p.verbDecay, p.verbDamp);
+        else space.setup (p.verbSize, p.verbDecay, p.verbDamp, p.verbPre);
         const bool wobbleDelay = p.wobbleOn && ! p.wobbleAll;
         const bool wobbleOut = p.wobbleOn && p.wobbleAll;
 
         for (int i = 0; i < n; ++i)
         {
-            delaySmoothed += (target - delaySmoothed) * dSmooth;
+            delayStage1 += (target - delayStage1) * dSmooth;
+            delaySmoothed += (delayStage1 - delaySmoothed) * dSmooth;
             const float inL = L[i], inR = R[i];
 
             float wobL = 0, wobR = 0;
             if (p.wobbleOn) wobble.tick (wobL, wobR);
 
-            // read delay (linear interpolation), tape wobble modulates the read head
+            // read delay (4-point Hermite interpolation), tape wobble modulates the read head
             auto readDelay = [&] (int ch, double extra)
             {
-                double rp = (double) writePos - std::max (2.0, delaySmoothed + extra);
+                double rp = (double) writePos - std::max (3.0, delaySmoothed + extra);
                 while (rp < 0) rp += bufLen;
-                const int i0 = (int) rp;
-                const int i1 = (i0 + 1) % bufLen;
-                const float fr = (float) (rp - i0);
-                return delayBuf[ch][i0] + fr * (delayBuf[ch][i1] - delayBuf[ch][i0]);
+                const int i1 = (int) rp;
+                const float fr = (float) (rp - i1);
+                const float* d = delayBuf[ch].data();
+                const float xm1 = d[(i1 - 1 + bufLen) % bufLen], x0 = d[i1], x1 = d[(i1 + 1) % bufLen], x2 = d[(i1 + 2) % bufLen];
+                const float c1 = 0.5f * (x1 - xm1);
+                const float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
+                const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
+                return ((c3 * fr + c2) * fr + c1) * fr + x0;
             };
             const float dL = readDelay (0, wobbleDelay ? wobL : 0.0);
             const float dR = readDelay (1, wobbleDelay ? wobR : 0.0);
@@ -264,7 +275,8 @@ public:
             {
                 float rl, rr;
                 if (p.verbType == 0) plate.process (wL, wR, rl, rr);
-                else spring.process (wL, wR, rl, rr);
+                else if (p.verbType == 1) spring.process (wL, wR, rl, rr);
+                else space.process (wL, wR, rl, rr);
                 wL += rl * p.verbMix;
                 wR += rr * p.verbMix;
             }
@@ -391,9 +403,10 @@ private:
     Compressor comp;
     PlateReverb plate;
     SpringReverb spring;
+    SpaceReverb space;
     std::vector<float> delayBuf[2];
     int writePos = 0;
-    double delaySmoothed = -1.0;
+    double delaySmoothed = -1.0, delayStage1 = -1.0;
     double internalPpq = 0.0;
     int lastBands = 0;
     BandState band[kMaxBands];

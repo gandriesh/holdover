@@ -38,11 +38,8 @@ void glowText (juce::Graphics& g, const juce::String& text, const juce::Font& f,
     g.setFont (f);
     if (glow > 0.0f)
     {
-        g.setColour (c.withAlpha (glow * 0.55f));
-        for (auto d : { juce::Point<float> (-1.2f, 0), { 1.2f, 0 }, { 0, -1.2f }, { 0, 1.2f } })
-            g.drawText (text, r.translated (d.x, d.y), j, false);
-        g.setColour (c.withAlpha (glow * 0.3f));
-        for (auto d : { juce::Point<float> (-2.4f, 0), { 2.4f, 0 }, { 0, -2.4f }, { 0, 2.4f } })
+        g.setColour (c.withAlpha (glow * 0.6f));
+        for (auto d : { juce::Point<float> (-1.4f, -0.7f), { 1.4f, 0.7f }, { -0.7f, 1.4f }, { 0.7f, -1.4f } })
             g.drawText (text, r.translated (d.x, d.y), j, false);
     }
     g.setColour (c);
@@ -170,6 +167,8 @@ ParamRow::ParamRow (juce::AudioProcessorValueTreeState& apvts, const juce::Strin
         if (onGestureEnd) onGestureEnd();
     };
     slider.setTitle (label);
+    setOpaque (true);
+    setBufferedToImage (true);
 }
 
 void ParamRow::setLoop (bool on, float norm)
@@ -189,6 +188,7 @@ void ParamRow::resized()
 
 void ParamRow::paint (juce::Graphics& g)
 {
+    g.fillAll (juce::Colours::black);
     const float top = 0, h = (float) getHeight() - (getHeight() >= 26 ? 13.0f : 11.0f);
     const bool green = slider.getProperties().getWithDefault ("green", false);
     mixedText (g, 0, top, h, label, green ? col::dim : col::orange2, jp, col::dim, em);
@@ -207,16 +207,18 @@ Toggle::Toggle (juce::String l, juce::String j, juce::Colour on)
 {
     setClickingTogglesState (true);
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    setOpaque (true);
 }
 
 void Toggle::paintButton (juce::Graphics& g, bool highlighted, bool)
 {
-    auto r = getLocalBounds().toFloat().reduced (0.5f);
+    g.fillAll (juce::Colours::black);
+    auto r = getLocalBounds().toFloat().reduced (2.0f);
     const bool on = getToggleState();
     if (on)
     {
         g.setColour (onColour.withAlpha (0.2f));
-        g.fillRect (r.expanded (3));
+        g.fillRect (r.expanded (2));
         g.setColour (onColour);
         g.fillRect (r);
     }
@@ -242,6 +244,7 @@ void Toggle::paintButton (juce::Graphics& g, bool highlighted, bool)
 // ---- TapeDeck ------------------------------------------------------------------------------
 void TapeDeck::paint (juce::Graphics& g)
 {
+    g.fillAll (juce::Colours::black);
     const float slotW = (float) getWidth() / (float) HoldoverProcessor::numTapes;
     const float r = 18.0f;
     for (int i = 0; i < HoldoverProcessor::numTapes; ++i)
@@ -335,11 +338,11 @@ void Column::resized()
     for (auto& s : sections)
     {
         headerRects.push_back ({ 0, y, getWidth(), 28 });
-        y += 28 + 7;
+        y += 28 + gap;
         for (size_t i = 0; i < s.items.size(); ++i)
         {
             s.items[i]->setBounds (0, y, getWidth(), s.heights[i]);
-            y += s.heights[i] + 7;
+            y += s.heights[i] + gap;
         }
         y += 8;
     }
@@ -347,6 +350,7 @@ void Column::resized()
 
 void Column::paint (juce::Graphics& g)
 {
+    g.fillAll (juce::Colours::black);
     for (size_t i = 0; i < sections.size() && i < headerRects.size(); ++i)
     {
         auto r = headerRects[i].toFloat();
@@ -394,12 +398,15 @@ juce::String Vis::sigilCode() const
 }
 
 // ---- Sigil ----------------------------------------------------------------------------------
-void SigilView::resized()
+void SigilView::resized() { bgScale = 0; }
+
+void SigilView::buildBackground (float scale)
 {
-    background = juce::Image (juce::Image::ARGB, juce::jmax (1, getWidth()), juce::jmax (1, getHeight()), true);
+    bgScale = scale;
+    background = juce::Image (juce::Image::RGB, juce::jmax (1, juce::roundToInt (getWidth() * scale)), juce::jmax (1, juce::roundToInt (getHeight() * scale)), true);
     juce::Graphics g (background);
     g.fillAll (col::panel);
-    g.addTransform (juce::AffineTransform::scale ((float) getWidth() / VW, (float) getHeight() / VH));
+    g.addTransform (juce::AffineTransform::scale ((float) getWidth() * scale / VW, (float) getHeight() * scale / VH));
     juce::Path hex = juce::Drawable::parseSVGPath ("M11 0 L22 6.3 L22 19 L11 25.3 L0 19 L0 6.3 Z M11 25.3 L11 38");
     g.setColour (col::hexLine);
     for (float y = 0; y < VH; y += 38)
@@ -427,7 +434,7 @@ void SigilView::resized()
 }
 
 static void glowStroke (juce::Graphics& g, const juce::Path& p, juce::Colour c, float w, float alpha, bool dashedStroke,
-                        const float* dashes = nullptr, int nd = 0)
+                        const float* dashes = nullptr, int nd = 0, bool halo = true)
 {
     juce::Path src = p;
     auto strokeOnce = [&] (float width, float a)
@@ -442,14 +449,30 @@ static void glowStroke (juce::Graphics& g, const juce::Path& p, juce::Colour c, 
         else
             g.strokePath (src, juce::PathStrokeType (width, juce::PathStrokeType::curved));
     };
-    strokeOnce (w + 7.0f, alpha * 0.08f);
-    strokeOnce (w + 3.5f, alpha * 0.18f);
+    // one soft solid halo (cheap) + the real stroke
+    if (halo)
+    {
+        g.setColour (c.withMultipliedAlpha (alpha * 0.16f));
+        g.strokePath (src, juce::PathStrokeType (w + 4.5f));
+    }
     strokeOnce (w, alpha);
 }
 
 void SigilView::paint (juce::Graphics& g)
 {
-    g.drawImageAt (background, 0, 0);
+    // background (hex grid, reticle) cached at the real pixel density, blitted 1:1
+    const float scale = juce::jlimit (1.0f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    if (std::abs (scale - bgScale) > 0.01f || ! background.isValid()) buildBackground (scale);
+    g.drawImageTransformed (background, juce::AffineTransform::scale (1.0f / scale));
+    paintContent (g);
+    g.setColour (col::orange.withAlpha (0.35f));
+    g.drawRect (getLocalBounds().toFloat().expanded (1.5f), 2.0f);
+    g.setColour (col::orange);
+    g.drawRect (getLocalBounds(), 1);
+}
+
+void SigilView::paintContent (juce::Graphics& g)
+{
     g.saveState();
     g.addTransform (juce::AffineTransform::scale ((float) getWidth() / VW, (float) getHeight() / VH));
 
@@ -483,9 +506,10 @@ void SigilView::paint (juce::Graphics& g)
         const float lv = vis.env (on);
         const float flick = 0.82f + 0.18f * holdover::rand01 ((uint32_t) (t * 18.0f), (uint32_t) i, 3u);
         juce::Path path;
-        for (int j = 0; j <= 240; ++j)
+        const int pts = 150;
+        for (int j = 0; j <= pts; ++j)
         {
-            const float th = (float) j / 240.0f * juce::MathConstants<float>::twoPi;
+            const float th = (float) j / (float) pts * juce::MathConstants<float>::twoPi;
             float pf = std::fmod ((th + rot) / juce::MathConstants<float>::twoPi * (float) k, (float) k);
             if (pf < 0) pf += (float) k;
             const int pi = (int) pf;
@@ -517,7 +541,7 @@ void SigilView::paint (juce::Graphics& g)
         ray.startNewSubPath (cx + r1 * std::cos (ang) * sx, cy + r1 * std::sin (ang));
         ray.lineTo (cx + r2 * std::cos (ang) * sx, cy + r2 * std::sin (ang));
         const float dl[] { 4.0f, 6.0f };
-        glowStroke (g, ray, lit ? col::green : juce::Colour (0xff2f7a4c), 1.6f, lit ? 0.5f + 0.5f * e : 0.35f, true, dl, 2);
+        glowStroke (g, ray, lit ? col::green : juce::Colour (0xff2f7a4c), lit ? 2.0f : 1.6f, lit ? 0.5f + 0.5f * e : 0.35f, true, dl, 2, false);
     }
 
     // reverb halo
@@ -540,7 +564,7 @@ void SigilView::paint (juce::Graphics& g)
         else
         {
             const float dl[] { 2.0f + p.density * 14.0f, 2.0f + (1.0f - p.density) * 8.0f };
-            glowStroke (g, rg.path, rg.c, rg.w, rg.op, true, dl, 2);
+            glowStroke (g, rg.path, rg.c, rg.w, rg.op, true, dl, 2, i == 1);
         }
     }
 
@@ -566,13 +590,11 @@ void SigilView::paint (juce::Graphics& g)
               fonts().mono (11.0f), col::green, { 14, 28, 400, 14 }, juce::Justification::centredLeft);
     glowText (g, vis.sigilCode(), fonts().mono (11.0f), col::dim, { 380, 412, 194, 14 }, juce::Justification::centredRight);
     if (p.hold)
-        glowText (g, "HOLD - BUFFER FROZEN", fonts().mono (11.0f), col::red, { 14, 412, 300, 14 }, juce::Justification::centredLeft);
+        glowText (g, "HOLD - BUFFER FROZEN", fonts().mono (11.0f), col::red, { 14, 396, 300, 14 }, juce::Justification::centredLeft);
+    glowText (g, lite ? "VISUALS: LITE (CLICK FOR FULL)" : "VISUALS: FULL (CLICK FOR LITE)", fonts().mono (10.0f),
+              lite ? col::orange2 : juce::Colour (0xff6a6a6a), { 14, 414, 300, 12 }, juce::Justification::centredLeft, 0.0f);
 
     g.restoreState();
-    g.setColour (col::orange.withAlpha (0.35f));
-    g.drawRect (getLocalBounds().toFloat().expanded (1.5f), 2.0f);
-    g.setColour (col::orange);
-    g.drawRect (getLocalBounds(), 1);
 }
 
 // ---- Matrix -------------------------------------------------------------------------------
@@ -670,23 +692,22 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> att;
 };
 
-class PairLine : public juce::Component
+class ButtonsLine : public juce::Component
 {
 public:
-    PairLine (juce::Component& a, juce::Component& b, int indent) : left (a), right (b), offset (indent)
+    ButtonsLine (std::vector<juce::Component*> items, int indent) : comps (std::move (items)), offset (indent)
     {
-        addAndMakeVisible (a);
-        addAndMakeVisible (b);
+        for (auto* c : comps) addAndMakeVisible (c);
     }
     void resized() override
     {
-        const int w = (getWidth() - offset - 6) / 2;
-        left.setBounds (offset, 0, w, getHeight());
-        right.setBounds (offset + w + 6, 0, w, getHeight());
+        const int n = (int) comps.size();
+        const int w = (getWidth() - offset - 4 * (n - 1)) / n;
+        for (int i = 0; i < n; ++i) comps[(size_t) i]->setBounds (offset + i * (w + 4), 0, w, getHeight());
     }
 
 private:
-    juce::Component &left, &right;
+    std::vector<juce::Component*> comps;
     int offset;
 };
 } // namespace
@@ -718,7 +739,8 @@ Panel::Panel (HoldoverProcessor& p) : proc (p)
 
     left.sections = {
         { "01", "DELAY", jpStr ("\xe9\x81\x85\xe5\xbb\xb6"),
-          { row ("time", "TIME", "\xe6\x99\x82\xe9\x96\x93"), row ("feedback", "FEEDBACK", "\xe5\xb8\xb0\xe9\x82\x84"), hold }, { 28, 28, 24 } },
+          { row ("time", "TIME", "\xe6\x99\x82\xe9\x96\x93"), row ("glide", "GLIDE", "\xe6\xbb\x91\xe8\xb5\xb0"),
+            row ("feedback", "FEEDBACK", "\xe5\xb8\xb0\xe9\x82\x84"), hold }, { 28, 28, 28, 24 } },
         { "02", "RESONATOR", jpStr ("\xe5\x85\xb1\xe9\xb3\xb4"),
           { row ("bands", "BANDS", "\xe5\xb8\xaf\xe5\x9f\x9f"), row ("lowfreq", "LOW FREQ", "\xe4\xbd\x8e\xe5\x9f\x9f"),
             row ("highfreq", "HIGH FREQ", "\xe9\xab\x98\xe5\x9f\x9f"), row ("resonance", "RESONANCE", "\xe5\x85\xb1\xe6\x8c\xaf"),
@@ -731,27 +753,28 @@ Panel::Panel (HoldoverProcessor& p) : proc (p)
     auto* verb = new FxLine (s, "verbon", "verbmix", "REVERB", jpStr ("\xe6\xae\x8b\xe9\x9f\xbf"), "AMOUNT");
     for (auto* f : { tube, wob, comp, verb }) { own (f); fxParamRows.push_back (&f->row); }
 
-    plateBtn = new Toggle ("PLATE", jpStr ("\xe6\x9d\xbf"), col::green);
-    springBtn = new Toggle ("SPRING", jpStr ("\xe7\x99\xba\xe6\x9d\xa1"), col::green);
-    for (auto* b : { plateBtn, springBtn })
+    const char* verbNames[3] { "PLATE", "SPRING", "SPACE" };
+    const char* verbJp[3] { "\xe6\x9d\xbf", "\xe7\x99\xba\xe6\x9d\xa1", "\xe5\xae\x87\xe5\xae\x99" };
+    std::vector<juce::Component*> vb;
+    for (int i = 0; i < 3; ++i)
     {
-        b->setClickingTogglesState (false);
-        b->getProperties().set ("centred", true);
+        verbBtns[i] = new Toggle (verbNames[i], jpStr (verbJp[i]), col::green);
+        verbBtns[i]->setClickingTogglesState (false);
+        verbBtns[i]->getProperties().set ("centred", true);
+        own (verbBtns[i]);
+        vb.push_back (verbBtns[i]);
     }
-    own (plateBtn);
-    own (springBtn);
-    auto* pair = new PairLine (*plateBtn, *springBtn, 104);
+    auto* pair = new ButtonsLine (vb, 0);
     own (pair);
     if (auto* vt = s.getParameter ("verbtype"))
     {
         verbTypeAtt = std::make_unique<juce::ParameterAttachment> (*vt, [this] (float v)
         {
-            plateBtn->setToggleState (juce::roundToInt (v) == 0, juce::dontSendNotification);
-            springBtn->setToggleState (juce::roundToInt (v) == 1, juce::dontSendNotification);
+            for (int i = 0; i < 3; ++i) verbBtns[i]->setToggleState (juce::roundToInt (v) == i, juce::dontSendNotification);
         });
         verbTypeAtt->sendInitialUpdate();
-        plateBtn->onClick = [this] { verbTypeAtt->setValueAsCompleteGesture (0.0f); };
-        springBtn->onClick = [this] { verbTypeAtt->setValueAsCompleteGesture (1.0f); };
+        for (int i = 0; i < 3; ++i)
+            verbBtns[i]->onClick = [this, i] { verbTypeAtt->setValueAsCompleteGesture ((float) i); };
     }
     left.sections.push_back ({ "03", "COLOUR", jpStr ("\xe8\x89\xb2\xe5\xbd\xa9"), { tube, wob, comp, verb, pair }, { 28, 28, 28, 28, 24 } });
 
@@ -794,24 +817,62 @@ Panel::Panel (HoldoverProcessor& p) : proc (p)
     for (auto& r : rows) hook (*r);
     for (auto* f : fxParamRows) hook (*f);
 
+    sigil.onClick = [this]
+    {
+        sigil.lite = ! sigil.lite;
+        startTimerHz (sigil.lite ? 12 : 25);
+        sigil.repaint();
+    };
+    sigil.setMouseCursor (juce::MouseCursor::PointingHandCursor);
     addAndMakeVisible (sigil);
     matrix = std::make_unique<MatrixView> (vis, s.getParameter ("editband"));
     addAndMakeVisible (*matrix);
 
-    // CRT scanlines
-    scanlines = juce::Image (juce::Image::ARGB, 1200, 860, true);
+    left.gap = 5;
+
+    // live header parts (repainted every frame); the rest of the header is static
+    statusView.painter = [this] (juce::Graphics& g)
+    {
+        g.fillAll (juce::Colours::black);
+        g.addTransform (juce::AffineTransform::translation (-394.0f, -18.0f));
+        paintStatus (g);
+    };
+    maskView.painter = [this] (juce::Graphics& g)
+    {
+        g.fillAll (juce::Colour (0xff050505));
+        paintMask (g, { 6, 5, 104, 112 });
+    };
+    addAndMakeVisible (statusView);
+    addAndMakeVisible (maskView);
+
+    // title paths (built once)
+    {
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (fonts().serif (98.0f), "HOLD", 0, 0);
+        ga.createPath (titleHold);
+        auto hb = titleHold.getBounds();
+        titleHold.applyTransform (juce::AffineTransform::translation (-hb.getX(), -hb.getBottom()).scaled (0.64f, 1.0f).translated (22.0f, 100.0f));
+        hb = titleHold.getBounds();
+        juce::GlyphArrangement go;
+        go.addLineOfText (fonts().serif (48.0f), "OVER", 0, 0);
+        go.createPath (titleOver);
+        auto ob = titleOver.getBounds();
+        titleBarX = hb.getRight() + 10.0f;
+        titleOverX = titleBarX + 14.0f;
+        titleOver.applyTransform (juce::AffineTransform::translation (-ob.getX(), -ob.getY()).scaled (0.7f, 1.0f).translated (titleOverX, 24.0f));
+        titleOverBottom = titleOver.getBounds().getBottom();
+    }
+
+    // CRT scanlines (alpha mask)
+    scanlines = juce::Image (juce::Image::SingleChannel, 1200, 860, true);
     {
         juce::Graphics sg (scanlines);
-        sg.setColour (juce::Colours::black.withAlpha (0.22f));
+        sg.setColour (juce::Colours::white);
         for (int y = 0; y < 860; y += 3) sg.fillRect (0, y, 1200, 1);
-        juce::ColourGradient vg (juce::Colours::transparentBlack, 600, 430, juce::Colours::black.withAlpha (0.45f), 0, 0, true);
-        vg.addColour (0.55, juce::Colours::transparentBlack);
-        sg.setGradientFill (vg);
-        sg.fillRect (0, 0, 1200, 860);
     }
 
     updateVis();
-    startTimerHz (30);
+    startTimerHz (25);
 }
 
 Panel::~Panel()
@@ -825,6 +886,8 @@ void Panel::resized()
     left.setBounds (16, 140, 270, 704);
     right.setBounds (914, 140, 270, 704);
     sigil.setBounds (300, 140, 600, 438);
+    statusView.setBounds (394, 18, 688, 104);
+    maskView.setBounds (1084, 0, 116, 122);
     matrix->setBounds (300, 590, 600, 254);
 }
 
@@ -875,18 +938,24 @@ void Panel::timerCallback()
     for (auto* f : fxParamRows) showLoop (*f);
     sigil.repaint();
     matrix->repaint();
-    repaint (394, 18, 806, 104);
+    statusView.repaint();
+    maskView.repaint();
 }
 
 void Panel::paint (juce::Graphics& g)
 {
     g.fillAll (col::bg);
-    paintHeader (g);
+    paintHeaderStatic (g);
+    juce::ColourGradient vg (juce::Colours::transparentBlack, 600, 430, juce::Colours::black.withAlpha (0.45f), 0, 0, true);
+    vg.addColour (0.55, juce::Colours::transparentBlack);
+    g.setGradientFill (vg);
+    g.fillRect (getLocalBounds());
 }
 
 void Panel::paintOverChildren (juce::Graphics& g)
 {
-    g.drawImageAt (scanlines, 0, 0);
+    g.setColour (juce::Colours::black.withAlpha (0.22f));
+    g.drawImageAt (scanlines, 0, 0, true);
 }
 
 void Panel::paintMask (juce::Graphics& g, juce::Rectangle<float> area)
@@ -947,47 +1016,25 @@ void Panel::paintMask (juce::Graphics& g, juce::Rectangle<float> area)
     g.restoreState();
 }
 
-void Panel::paintHeader (juce::Graphics& g)
+void Panel::paintHeaderStatic (juce::Graphics& g)
 {
-    // --- title block ---
+    // --- title block (paths cached) ---
+    for (auto* p : { &titleHold, &titleOver })
     {
-        auto f = fonts().serif (98.0f);
-        juce::GlyphArrangement ga;
-        ga.addLineOfText (f, "HOLD", 0, 0);
-        juce::Path hold;
-        ga.createPath (hold);
-        auto hb = hold.getBounds();
-        hold.applyTransform (juce::AffineTransform::translation (-hb.getX(), -hb.getBottom()).scaled (0.64f, 1.0f).translated (22.0f, 100.0f));
-        hb = hold.getBounds();
-
-        juce::GlyphArrangement go;
-        go.addLineOfText (fonts().serif (48.0f), "OVER", 0, 0);
-        juce::Path over;
-        go.createPath (over);
-        auto ob = over.getBounds();
-        const float barX = hb.getRight() + 10.0f;
-        const float overX = barX + 14.0f;
-        over.applyTransform (juce::AffineTransform::translation (-ob.getX(), -ob.getY()).scaled (0.7f, 1.0f).translated (overX, 24.0f));
-        ob = over.getBounds();
-
-        for (auto* p : { &hold, &over })
-        {
-            g.setColour (juce::Colour (0xffffb070).withAlpha (0.10f));
-            g.strokePath (*p, juce::PathStrokeType (7.0f, juce::PathStrokeType::curved));
-            g.setColour (juce::Colours::white.withAlpha (0.10f));
-            g.strokePath (*p, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved));
-            g.setColour (col::white);
-            g.fillPath (*p);
-        }
-        g.setColour (juce::Colours::white.withAlpha (0.25f));
-        g.fillRect (barX - 2.0f, 24.0f, 8.0f, 76.0f);
+        g.setColour (juce::Colour (0xffffb070).withAlpha (0.10f));
+        g.strokePath (*p, juce::PathStrokeType (7.0f, juce::PathStrokeType::curved));
+        g.setColour (juce::Colours::white.withAlpha (0.10f));
+        g.strokePath (*p, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved));
         g.setColour (col::white);
-        g.fillRect (barX, 24.0f, 4.0f, 76.0f);
-
-        glowText (g, jpStr ("\xe4\xbf\x9d\xe6\x8c\x81\xe9\x81\x85\xe5\xbb\xb6\xe5\x85\xb1\xe9\xb3\xb4\xe5\x99\xa8"), fonts().serif (15.0f), col::white,
-                  { overX, ob.getBottom() + 5, 200, 18 }, juce::Justification::centredLeft, 0.15f);
-        glowText (g, "DELAY / RESONATOR", fonts().mono (10.0f), col::orange2, { overX, ob.getBottom() + 25, 200, 12 }, juce::Justification::centredLeft);
+        g.fillPath (*p);
     }
+    g.setColour (juce::Colours::white.withAlpha (0.25f));
+    g.fillRect (titleBarX - 2.0f, 24.0f, 8.0f, 76.0f);
+    g.setColour (col::white);
+    g.fillRect (titleBarX, 24.0f, 4.0f, 76.0f);
+    glowText (g, jpStr ("\xe4\xbf\x9d\xe6\x8c\x81\xe9\x81\x85\xe5\xbb\xb6\xe5\x85\xb1\xe9\xb3\xb4\xe5\x99\xa8"), fonts().serif (15.0f), col::white,
+              { titleOverX, titleOverBottom + 5, 200, 18 }, juce::Justification::centredLeft, 0.15f);
+    glowText (g, "DELAY / RESONATOR", fonts().mono (10.0f), col::orange2, { titleOverX, titleOverBottom + 25, 200, 12 }, juce::Justification::centredLeft);
 
     // block borders
     auto vline = [&] (float x)
@@ -1014,18 +1061,20 @@ void Panel::paintHeader (juce::Graphics& g)
         g.setColour (col::orange);
         for (float x = 394.0f - 24.0f; x < 1082.0f + 24.0f; x += 24.0f)
         {
-            juce::Path s;
-            s.startNewSubPath (x, 18);
-            s.lineTo (x + 12, 18);
-            s.lineTo (x + 30, 0);
-            s.lineTo (x + 18, 0);
-            s.closeSubPath();
-            g.fillPath (s);
+            juce::Path st;
+            st.startNewSubPath (x, 18);
+            st.lineTo (x + 12, 18);
+            st.lineTo (x + 30, 0);
+            st.lineTo (x + 18, 0);
+            st.closeSubPath();
+            g.fillPath (st);
         }
         g.restoreState();
     }
+}
 
-    // status readouts
+void Panel::paintStatus (juce::Graphics& g)
+{
     auto status = [&] (float x, const char* l, const char* jp, const juce::String& value, juce::Colour vc)
     {
         mixedText (g, x, 50, 14, l, col::dim, jpStr (jp), col::dim, 10.0f);
@@ -1035,7 +1084,6 @@ void Panel::paintHeader (juce::Graphics& g)
     status (414, "SYNC", "\xe5\x90\x8c\xe6\x9c\x9f", juce::String (vis.bpm, 2) + " BPM - " + juce::String (vis.num) + "/" + juce::String (vis.den), col::green);
     status (604, "STEP", "\xe6\xad\xa9", juce::String (divNames[juce::jlimit (0, 5, vis.divIndex)]) + " - " + juce::String ((int) (vis.step - base) + 1).paddedLeft ('0', 2) + "/16", col::white);
     status (764, "SIGIL", "\xe7\xb4\x8b\xe7\xab\xa0", vis.sigilCode(), col::white);
-
     // GATE + BANDS boxes
     {
         const bool gateOn = vis.frac < vis.p.gate && vis.bandOn (0, vis.step);
@@ -1065,10 +1113,6 @@ void Panel::paintHeader (juce::Graphics& g)
         glowText (g, "BANDS " + juce::String (vis.N).paddedLeft ('0', 3), mf, col::orange2, bb, juce::Justification::centred);
     }
 
-    // mask
-    g.setColour (juce::Colour (0xff050505));
-    g.fillRect (1084, 0, 116, 122);
-    paintMask (g, { 1090, 5, 104, 112 });
 }
 
 } // namespace hv

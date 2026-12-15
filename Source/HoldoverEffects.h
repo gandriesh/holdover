@@ -361,4 +361,90 @@ private:
     DLine xs[2][kStages], ys[2][kStages];
     float lp[2] {}, hp[2] {}, hpx[2] {}, fb[2] {};
 };
+// ---------------------------------------------------------------------------
+// Space reverb: 8-line feedback delay network with a Hadamard mixer, slowly
+// modulated lines and input diffusion. Very long, smooth, drifting tails (2..60 s).
+class SpaceReverb
+{
+public:
+    static constexpr int kLines = 8;
+
+    void prepare (double sampleRate)
+    {
+        sr = (float) sampleRate;
+        const float maxScale = 3.2f;
+        for (int i = 0; i < kLines; ++i)
+        {
+            lines[i].init ((int) (baseMs[i] * 0.001f * sr * maxScale) + 64);
+            lp[i] = 0.0f;
+            lfoPhase[i] = (float) i / kLines;
+        }
+        for (int i = 0; i < 4; ++i) diff[i].init ((int) (diffMs[i] * 0.001f * sr) + 4);
+        pre.init ((int) (sr * 0.25f) + 4);
+        setup (0.6f, 0.7f, 0.4f, 30.0f);
+    }
+    void setup (float size, float decay, float damping, float predelayMs)
+    {
+        const float scale = 1.0f + 2.2f * std::clamp (size, 0.0f, 1.0f);
+        const float t60 = 2.0f * std::pow (100.0f, std::clamp (decay, 0.0f, 1.0f)); // 2 .. 200 s nominal (damping shortens the highs)
+        for (int i = 0; i < kLines; ++i)
+        {
+            len[i] = std::max (16.0f, baseMs[i] * 0.001f * sr * scale);
+            gain[i] = std::pow (10.0f, -3.0f * (len[i] / sr) / t60);
+        }
+        for (int i = 0; i < 4; ++i) diff[i].len = std::max (1, (int) (diffMs[i] * 0.001f * sr));
+        const float fc = 12000.0f * std::pow (0.12f, std::clamp (damping, 0.0f, 1.0f)); // 12 kHz .. ~1.4 kHz
+        lpC = 1.0f - std::exp (-6.2831853f * fc / sr);
+        preLen = std::clamp ((int) (predelayMs * 0.001f * sr), 1, (int) pre.b.size() - 2);
+        modDepth = 0.0025f * sr * (0.5f + 0.5f * std::clamp (size, 0.0f, 1.0f)); // up to ~2.5 ms of drift
+    }
+    inline void process (float inL, float inR, float& outL, float& outR)
+    {
+        pre.push (0.5f * (inL + inR));
+        float x = pre.tap (preLen - 1);
+        x = diff[0].process (x, 0.7f);
+        x = diff[1].process (x, 0.7f);
+        x = diff[2].process (x, 0.6f);
+        x = diff[3].process (x, 0.6f);
+        const float side = 0.5f * (inL - inR);
+
+        float y[kLines];
+        for (int i = 0; i < kLines; ++i)
+        {
+            lfoPhase[i] += lfoRate[i] / sr;
+            if (lfoPhase[i] >= 1.0f) lfoPhase[i] -= 1.0f;
+            const float m = modDepth * (1.0f + std::sin (6.2831853f * lfoPhase[i]));
+            float v = lines[i].tapF (len[i] + m);
+            lp[i] += lpC * (v - lp[i]);
+            y[i] = lp[i] * gain[i];
+        }
+        // Hadamard 8x8 (fast Walsh-Hadamard), normalised
+        float h[kLines];
+        for (int i = 0; i < kLines; ++i) h[i] = y[i];
+        for (int span = 1; span < kLines; span <<= 1)
+            for (int i = 0; i < kLines; i += span << 1)
+                for (int j = i; j < i + span; ++j)
+                {
+                    const float a = h[j], b = h[j + span];
+                    h[j] = a + b;
+                    h[j + span] = a - b;
+                }
+        const float norm = 0.35355339f; // 1/sqrt(8)
+        for (int i = 0; i < kLines; ++i)
+            lines[i].push (h[i] * norm + (i % 2 == 0 ? x : (i < 4 ? side : -x)) * 0.35f);
+
+        outL = 0.5f * (y[0] - y[2] + y[4] - y[6] + y[1]);
+        outR = 0.5f * (y[1] - y[3] + y[5] - y[7] + y[2]);
+    }
+
+private:
+    float sr = 48000, lpC = 0.5f, modDepth = 0;
+    const float baseMs[kLines] { 41.3f, 53.9f, 61.7f, 73.1f, 83.9f, 97.3f, 109.7f, 127.1f };
+    const float diffMs[4] { 4.7f, 6.1f, 8.9f, 12.3f };
+    const float lfoRate[kLines] { 0.11f, 0.13f, 0.17f, 0.19f, 0.23f, 0.29f, 0.31f, 0.37f };
+    DLine lines[kLines], pre;
+    Allpass diff[4];
+    float len[kLines] {}, gain[kLines] {}, lp[kLines] {}, lfoPhase[kLines] {};
+    int preLen = 1;
+};
 } // namespace holdover

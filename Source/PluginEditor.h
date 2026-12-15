@@ -90,6 +90,7 @@ public:
     TapeDeck (HoldoverProcessor& p, std::function<juce::String (int)> nameOf) : proc (p), paramName (std::move (nameOf))
     {
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        setOpaque (true);
     }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -100,9 +101,19 @@ private:
     std::function<juce::String (int)> paramName;
 };
 
+class LambdaView : public juce::Component
+{
+public:
+    LambdaView() { setOpaque (true); }
+    std::function<void (juce::Graphics&)> painter;
+    void paint (juce::Graphics& g) override { if (painter) painter (g); }
+};
+
 class Column : public juce::Component
 {
 public:
+    Column() { setOpaque (true); setBufferedToImage (true); }
+    int gap = 7;
     std::vector<Section> sections;
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -131,19 +142,27 @@ struct Vis
 class SigilView : public juce::Component
 {
 public:
-    explicit SigilView (const Vis& v) : vis (v) {}
+    explicit SigilView (const Vis& v) : vis (v) { setOpaque (true); }
     void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
     const Vis& vis;
-    juce::Image background;
+    juce::Image background, frame;
+    float bgScale = 0;
+    void buildBackground (float scale);
+    void paintContent (juce::Graphics&);
+
+public:
+    std::function<void()> onClick;
+    bool lite = false;
+    void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
 };
 
 class MatrixView : public juce::Component
 {
 public:
-    MatrixView (const Vis& v, juce::RangedAudioParameter* editBand) : vis (v), editBandParam (editBand) {}
+    MatrixView (const Vis& v, juce::RangedAudioParameter* editBand) : vis (v), editBandParam (editBand) { setOpaque (true); }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
 
@@ -167,7 +186,8 @@ public:
 private:
     void timerCallback() override;
     void updateVis();
-    void paintHeader (juce::Graphics&);
+    void paintHeaderStatic (juce::Graphics&);
+    void paintStatus (juce::Graphics&);
     void paintMask (juce::Graphics&, juce::Rectangle<float> area);
 
     HoldoverProcessor& proc;
@@ -179,8 +199,10 @@ private:
     std::vector<std::unique_ptr<juce::Component>> owned;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttonAtts;
     std::unique_ptr<juce::ParameterAttachment> verbTypeAtt;
-    Toggle* plateBtn = nullptr;
-    Toggle* springBtn = nullptr;
+    Toggle* verbBtns[3] {};
+    LambdaView statusView, maskView;
+    juce::Path titleHold, titleOver;
+    float titleBarX = 0, titleOverX = 0, titleOverBottom = 0;
     struct FxRow { Toggle* toggle; ParamRow* row; };
     std::vector<FxRow> fxRows;
 

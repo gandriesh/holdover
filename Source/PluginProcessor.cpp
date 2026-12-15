@@ -144,7 +144,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HoldoverProcessor::createLay
 
     // Reverb
     add (std::make_unique<APB> (PID { "verbon", 1 }, "Reverb On", false));
-    add (std::make_unique<APC> (PID { "verbtype", 1 }, "Reverb Type", juce::StringArray { "Plate", "Spring" }, 0));
+    add (std::make_unique<APC> (PID { "verbtype", 1 }, "Reverb Type", juce::StringArray { "Plate", "Spring", "Space" }, 0));
     add (std::make_unique<APF> (PID { "verbsize", 1 }, "Reverb Size", NR (0.0f, 1.0f), 0.5f, pctAttr()));
     add (std::make_unique<APF> (PID { "verbdecay", 1 }, "Reverb Decay", NR (0.0f, 1.0f), 0.5f, pctAttr()));
     add (std::make_unique<APF> (PID { "verbdamp", 1 }, "Reverb Damping", NR (0.0f, 1.0f), 0.5f, pctAttr()));
@@ -154,6 +154,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout HoldoverProcessor::createLay
     // Output
     add (std::make_unique<APF> (PID { "mix", 1 }, "Dry/Wet", NR (0.0f, 1.0f), 0.5f, pctAttr()));
     add (std::make_unique<APF> (PID { "output", 1 }, "Output", NR (-60.0f, 12.0f), 0.0f, dbAttr()));
+    // added in 0.5 (kept at the end so older projects and automation stay aligned)
+    add (std::make_unique<APF> (PID { "glide", 1 }, "Time Glide", msRange (10.0f, 3000.0f, 500.0f), 600.0f, msAttr()));
     return l;
 }
 
@@ -209,6 +211,7 @@ holdover::Params HoldoverProcessor::readParams() const
     holdover::Params p;
     p.delayQuarters = delayQuarters[juce::jlimit (0, delayNames.size() - 1, i ("time"))];
     p.feedback = f ("feedback");
+    p.glideSec = f ("glide") * 0.001f;
     p.fbPreGate = i ("fbpath") == 1;
     p.hold = f ("hold") > 0.5f;
     p.bands = i ("bands");
