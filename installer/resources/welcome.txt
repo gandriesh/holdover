@@ -1,0 +1,7 @@
+Holdover — rhythmic multiband delay-resonator.
+
+Installs the Audio Unit and VST3 versions into /Library/Audio/Plug-Ins.
+After installing, open Ableton Live, go to Settings > Plug-Ins and press Rescan.
+
+Устанавливает версии AU и VST3 в /Library/Audio/Plug-Ins.
+После установки откройте Ableton Live: Settings > Plug-Ins > Rescan.

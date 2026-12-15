@@ -26,7 +26,28 @@ jobs:
           cp INSTALL.txt dist/
           cd dist && ditto -c -k --keepParent . ../Holdover-macOS.zip
 
+      - name: Build installer (.pkg)
+        run: |
+          VERSION=$(grep -m1 -oE 'project\(Holdover VERSION [0-9.]+' CMakeLists.txt | awk '{print $3}')
+          ROOT=pkgroot
+          mkdir -p "$ROOT/Library/Audio/Plug-Ins/Components" "$ROOT/Library/Audio/Plug-Ins/VST3"
+          cp -R dist/Holdover.component "$ROOT/Library/Audio/Plug-Ins/Components/"
+          cp -R dist/Holdover.vst3 "$ROOT/Library/Audio/Plug-Ins/VST3/"
+          # bundles must always go to /Library, never be "relocated" to an older copy elsewhere
+          pkgbuild --analyze --root "$ROOT" components.plist
+          for i in 0 1; do plutil -replace $i.BundleIsRelocatable -bool NO components.plist; done
+          pkgbuild --root "$ROOT" --component-plist components.plist --scripts installer/scripts \
+                   --identifier com.andriesh.holdover.pkg --version "$VERSION" --install-location / holdover-core.pkg
+          sed "s/VERSION/$VERSION/" installer/distribution.xml > distribution.xml
+          productbuild --distribution distribution.xml --resources installer/resources --package-path . "Holdover-$VERSION.pkg"
+          ls -la *.pkg
+
       - uses: actions/upload-artifact@v4
         with:
           name: Holdover-macOS
           path: Holdover-macOS.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Holdover-installer
+          path: Holdover-*.pkg
