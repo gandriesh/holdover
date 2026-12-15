@@ -53,11 +53,52 @@ int main()
         check ((int) getP (q, "bands") == 40, "bands restored");
     }
     {
+        // tape machine: arm, record a knob gesture, loop it, save/restore, erase
+        HoldoverProcessor p;
+        p.setPlayConfigDetails (2, 2, 48000, 480);
+        p.prepareToPlay (48000, 480);
+        auto* prm = p.apvts.getParameter ("density");
+        const int ix = prm->getParameterIndex();
+        p.tapeClick (2);
+        check (p.getTapeInfo (2).state == HoldoverProcessor::tapeArmed, "tape armed by click");
+        p.tapeGestureStart (ix, 0.1f);
+        check (p.getTapeInfo (2).state == HoldoverProcessor::tapeRecording, "touching a knob starts recording");
+        for (int k = 1; k <= 30; ++k) { juce::Thread::sleep (10); p.tapeGestureValue (ix, 0.1f + 0.025f * k); }
+        p.tapeGestureEnd (ix);
+        auto info = p.getTapeInfo (2);
+        check (info.state == HoldoverProcessor::tapePlaying, "release starts the loop");
+        printf ("     loop length %.2f s\n", info.lengthSec);
+        check (info.lengthSec > 0.2f && info.lengthSec < 1.5f, "loop length = gesture length");
+        juce::AudioBuffer<float> buf (2, 480); juce::MidiBuffer midi;
+        float mn = 1, mx = 0;
+        for (int k = 0; k < 200; ++k) { buf.clear(); p.processBlock (buf, midi); float v = p.loopValue (ix); mn = std::min (mn, v); mx = std::max (mx, v); }
+        printf ("     loop range %.2f..%.2f\n", mn, mx);
+        check (p.loopDrives (ix) && mn < 0.2f && mx > 0.7f, "loop plays the recorded movement");
+        check (std::abs (p.readParams().density - prm->convertFrom0to1 (p.loopValue (ix))) < 0.02f, "loop drives the sound");
+        p.tapeGestureStart (ix, 0.5f);
+        check (! p.loopDrives (ix), "hand on the knob: loop yields");
+        p.tapeGestureEnd (ix);
+        buf.clear(); p.processBlock (buf, midi);
+        check (p.loopDrives (ix), "released: loop resumes");
+        juce::MemoryBlock mb; p.getStateInformation (mb);
+        HoldoverProcessor q; q.setPlayConfigDetails (2, 2, 48000, 480); q.prepareToPlay (48000, 480);
+        q.setStateInformation (mb.getData(), (int) mb.getSize());
+        check (q.getTapeInfo (2).state == HoldoverProcessor::tapePlaying && std::abs (q.getTapeInfo (2).lengthSec - info.lengthSec) < 0.02f, "loop saved with the project");
+        p.tapeClick (2);
+        buf.clear(); p.processBlock (buf, midi);
+        check (p.getTapeInfo (2).state == HoldoverProcessor::tapeEmpty && ! p.loopDrives (ix), "click erases the loop");
+    }
+    {
         // render the editor to PNG (visual check)
         HoldoverProcessor p;
         p.setPlayConfigDetails (2, 2, 48000, 512);
         p.prepareToPlay (48000, 512);
         setP (p, "tubeon", 1); setP (p, "verbon", 1); setP (p, "feedback", 0.6f);
+        { auto* d = p.apvts.getParameter ("density"); int ix = d->getParameterIndex();
+          p.tapeClick (0); p.tapeGestureStart (ix, 0.2f); juce::Thread::sleep (300); p.tapeGestureValue (ix, 0.8f); p.tapeGestureEnd (ix);
+          p.tapeClick (1);
+          auto* f = p.apvts.getParameter ("feedback"); int fx = f->getParameterIndex();
+          p.tapeClick (2); p.tapeGestureStart (fx, 0.3f); }
         juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi;
         for (int k = 0; k < 40; ++k) { buf.clear(); p.processBlock (buf, midi); }
         std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());

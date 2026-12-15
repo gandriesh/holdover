@@ -47,8 +47,16 @@ public:
     void resized() override;
     juce::Slider slider;
     void setActive (bool a) { active = a; slider.getProperties().set ("active", a); repaint(); }
+    void setLoop (bool on, float norm);
+    int paramIndex() const { return prm != nullptr ? prm->getParameterIndex() : -1; }
+    const juce::String& getLabel() const { return label; }
+    std::function<void (float)> onGestureStart, onGestureValue;
+    std::function<void()> onGestureEnd;
 
 private:
+    juce::RangedAudioParameter* prm = nullptr;
+    bool dragging = false, loopShown = false;
+    float loopNorm = 0;
     juce::String label, jp;
     float em;
     bool active = true;
@@ -73,6 +81,23 @@ struct Section
     juce::String num, title, jp;
     std::vector<juce::Component*> items;
     std::vector<int> heights;
+};
+
+// ---- six tape machines that loop one knob each ------------------------------------
+class TapeDeck : public juce::Component
+{
+public:
+    TapeDeck (HoldoverProcessor& p, std::function<juce::String (int)> nameOf) : proc (p), paramName (std::move (nameOf))
+    {
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    }
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    double t = 0;
+
+private:
+    HoldoverProcessor& proc;
+    std::function<juce::String (int)> paramName;
 };
 
 class Column : public juce::Component
@@ -160,6 +185,8 @@ private:
     std::vector<FxRow> fxRows;
 
     Column left, right;
+    std::unique_ptr<TapeDeck> tapeDeck;
+    std::vector<ParamRow*> fxParamRows;
     SigilView sigil { vis };
     std::unique_ptr<MatrixView> matrix;
     juce::Image scanlines;

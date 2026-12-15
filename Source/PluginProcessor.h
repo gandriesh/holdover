@@ -39,12 +39,50 @@ public:
     std::atomic<int> uiNum { 4 }, uiDen { 4 };
     std::atomic<double> uiBlockTimeMs { 0.0 };
 
+    // ---- tape machines: loop recordings of one knob each ------------------------
+    static constexpr int numTapes = 6;
+    static constexpr int tapeRate = 100;          // points per second
+    static constexpr float tapeMaxSeconds = 10.0f;
+    static constexpr int maxParams = 256;
+    enum TapeState { tapeEmpty = 0, tapeArmed, tapeRecording, tapePlaying };
+    struct TapeInfo { int state = 0; int param = -1; float lengthSec = 0, phaseSec = 0, recSec = 0; };
+    TapeInfo getTapeInfo (int i) const;
+    void tapeClick (int i);                                  // message thread
+    void tapeGestureStart (int paramIndex, float norm);      // message thread
+    void tapeGestureValue (int paramIndex, float norm);
+    void tapeGestureEnd (int paramIndex);
+    bool loopDrives (int paramIndex) const;                  // a loop is currently moving this knob
+    float loopValue (int paramIndex) const;                  // normalised
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void parameterChanged (const juce::String& id, float newValue) override;
     void timerCallback() override;
 
     holdover::Engine engine;
+
+    struct Tape
+    {
+        std::atomic<int> state { tapeEmpty };
+        int param = -1;
+        std::vector<float> data;
+        int len = 0;
+        double phase = 0;           // seconds (audio thread)
+        std::atomic<float> uiPhase { 0 };
+        double recStartMs = 0;
+        std::vector<std::pair<double, float>> events;
+    };
+    Tape tapes[numTapes];
+    juce::SpinLock tapeLock;
+    std::atomic<float> loopVal[maxParams];
+    std::atomic<bool> loopOn[maxParams];
+    std::atomic<bool> held[maxParams];
+    void finishRecording (Tape&);
+    void clearTape (Tape&);
+    void runTapes (int numSamples);
+    void saveTapes (juce::ValueTree&) const;
+    void loadTapes (const juce::ValueTree&);
+    double sampleRateForTapes = 48000.0;
     std::atomic<int> editBandShown { -1 };
     std::atomic<bool> syncingBandParams { false };
 

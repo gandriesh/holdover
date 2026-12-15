@@ -113,6 +113,16 @@ void LookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int 
     }
     g.setColour (col::border);
     g.drawRect (r, 1.0f);
+
+    const float loopPos = s.getProperties().getWithDefault ("loopPos", -1.0f);
+    if (loopPos >= 0.0f)
+    {
+        const float lx = r.getX() + 1 + loopPos * (r.getWidth() - 2);
+        g.setColour (col::green.withAlpha (0.3f));
+        g.fillRect (lx - 3.0f, r.getY() - 3, 6.0f, r.getHeight() + 6);
+        g.setColour (col::green);
+        g.fillRect (lx - 1.0f, r.getY() - 2, 2.0f, r.getHeight() + 4);
+    }
 }
 
 // ---- ParamRow ----------------------------------------------------------------------
@@ -125,13 +135,14 @@ ParamRow::ParamRow (juce::AudioProcessorValueTreeState& apvts, const juce::Strin
     slider.getProperties().set ("green", green);
     addAndMakeVisible (slider);
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, id, slider);
-    if (auto* prm = apvts.getParameter (id))
+    prm = apvts.getParameter (id);
+    if (prm != nullptr)
     {
         slider.setDoubleClickReturnValue (true, prm->convertFrom0to1 (prm->getDefaultValue()));
         const auto unit = prm->getLabel();
-        slider.textFromValueFunction = [prm, unit] (double v)
+        slider.textFromValueFunction = [p = prm, unit] (double v)
         {
-            auto t = prm->getText (prm->convertTo0to1 ((float) v), 32);
+            auto t = p->getText (p->convertTo0to1 ((float) v), 32);
             // tidy raw numbers like "80.0000000"
             if (t.containsOnly ("-0123456789.") && t.fromFirstOccurrenceOf (".", false, false).length() > 2)
             {
@@ -143,8 +154,31 @@ ParamRow::ParamRow (juce::AudioProcessorValueTreeState& apvts, const juce::Strin
             return unit.isNotEmpty() && t != "-inf" ? t + " " + unit : t;
         };
     }
-    slider.onValueChange = [this] { repaint(); };
+    slider.onValueChange = [this]
+    {
+        if (dragging && onGestureValue && prm != nullptr) onGestureValue (prm->getValue());
+        repaint();
+    };
+    slider.onDragStart = [this]
+    {
+        dragging = true;
+        if (onGestureStart && prm != nullptr) onGestureStart (prm->getValue());
+    };
+    slider.onDragEnd = [this]
+    {
+        dragging = false;
+        if (onGestureEnd) onGestureEnd();
+    };
     slider.setTitle (label);
+}
+
+void ParamRow::setLoop (bool on, float norm)
+{
+    if (! on && ! loopShown) return;
+    loopShown = on;
+    loopNorm = norm;
+    slider.getProperties().set ("loopPos", on ? norm : -1.0f);
+    repaint();
 }
 
 void ParamRow::resized()
@@ -159,8 +193,12 @@ void ParamRow::paint (juce::Graphics& g)
     const bool green = slider.getProperties().getWithDefault ("green", false);
     mixedText (g, 0, top, h, label, green ? col::dim : col::orange2, jp, col::dim, em);
     auto mf = fonts().mono (em);
-    glowText (g, slider.getTextFromValue (slider.getValue()), mf, col::white,
-              { 0, top, (float) getWidth(), h }, juce::Justification::centredRight, 0.15f);
+    if (loopShown && prm != nullptr)
+        glowText (g, "LOOP " + slider.getTextFromValue (prm->convertFrom0to1 (loopNorm)), mf, col::green,
+                  { 0, top, (float) getWidth(), h }, juce::Justification::centredRight, 0.2f);
+    else
+        glowText (g, slider.getTextFromValue (slider.getValue()), mf, col::white,
+                  { 0, top, (float) getWidth(), h }, juce::Justification::centredRight, 0.15f);
 }
 
 // ---- Toggle --------------------------------------------------------------------------
@@ -199,6 +237,94 @@ void Toggle::paintButton (juce::Graphics& g, bool highlighted, bool)
     g.drawText (latin, juce::Rectangle<float> (x, 0, lw + 2, (float) getHeight()), juce::Justification::centredLeft, false);
     g.setFont (sf);
     g.drawText (jp, juce::Rectangle<float> (x + lw + 5, 0, jw + 2, (float) getHeight()), juce::Justification::centredLeft, false);
+}
+
+// ---- TapeDeck ------------------------------------------------------------------------------
+void TapeDeck::paint (juce::Graphics& g)
+{
+    const float slotW = (float) getWidth() / (float) HoldoverProcessor::numTapes;
+    const float r = 18.0f;
+    for (int i = 0; i < HoldoverProcessor::numTapes; ++i)
+    {
+        const auto info = proc.getTapeInfo (i);
+        const float cx = slotW * ((float) i + 0.5f), cy = r + 3.0f;
+        juce::Colour c;
+        juce::String st;
+        float spin = 0;
+        switch (info.state)
+        {
+            case HoldoverProcessor::tapeArmed:
+                c = col::red.withAlpha (0.55f + 0.45f * (float) std::sin (t * 8.0));
+                st = "ARMED";
+                break;
+            case HoldoverProcessor::tapeRecording: c = col::red; st = "REC"; spin = (float) t * 5.0f; break;
+            case HoldoverProcessor::tapePlaying: c = col::green; st = "LOOP"; spin = (float) t * 2.5f; break;
+            default: c = juce::Colour (0xff5a5a5a); st = "EMPTY"; break;
+        }
+
+        // memory track (10 s)
+        juce::Path track;
+        track.addCentredArc (cx, cy, r, r, 0, 0, juce::MathConstants<float>::twoPi, true);
+        g.setColour (juce::Colour (0xff1c1c1c));
+        g.strokePath (track, juce::PathStrokeType (3.0f));
+
+        auto arc = [&] (float fraction, juce::Colour ac)
+        {
+            if (fraction <= 0.001f) return;
+            juce::Path a;
+            a.addCentredArc (cx, cy, r, r, 0, 0, juce::MathConstants<float>::twoPi * juce::jmin (1.0f, fraction), true);
+            g.setColour (ac.withAlpha (0.25f));
+            g.strokePath (a, juce::PathStrokeType (7.0f));
+            g.setColour (ac);
+            g.strokePath (a, juce::PathStrokeType (3.0f));
+        };
+        if (info.state == HoldoverProcessor::tapeRecording)
+            arc (1.0f - info.recSec / HoldoverProcessor::tapeMaxSeconds, col::orange); // memory running out
+        else if (info.state == HoldoverProcessor::tapePlaying)
+        {
+            const float used = info.lengthSec / HoldoverProcessor::tapeMaxSeconds;
+            arc (used, col::green);
+            const float a = juce::MathConstants<float>::twoPi * used * (info.lengthSec > 0 ? info.phaseSec / info.lengthSec : 0.0f);
+            const float px = cx + r * std::sin (a), py = cy - r * std::cos (a);
+            g.setColour (juce::Colours::white.withAlpha (0.35f));
+            g.fillEllipse (px - 5, py - 5, 10, 10);
+            g.setColour (juce::Colours::white);
+            g.fillEllipse (px - 2.5f, py - 2.5f, 5, 5);
+        }
+        else if (info.state == HoldoverProcessor::tapeArmed)
+        {
+            juce::Path dashed;
+            const float dl[] { 3.0f, 4.0f };
+            juce::PathStrokeType (2.0f).createDashedStroke (dashed, track, dl, 2);
+            g.setColour (c);
+            g.fillPath (dashed);
+        }
+
+        // reel: rim, hub and spokes
+        g.setColour (c.withAlpha (0.2f));
+        g.drawEllipse (cx - r + 5, cy - r + 5, (r - 5) * 2, (r - 5) * 2, 3.0f);
+        g.setColour (c);
+        g.drawEllipse (cx - r + 5, cy - r + 5, (r - 5) * 2, (r - 5) * 2, 1.2f);
+        g.fillEllipse (cx - 4, cy - 4, 8, 8);
+        for (int k = 0; k < 3; ++k)
+        {
+            const float a = spin + (float) k * juce::MathConstants<float>::twoPi / 3.0f;
+            g.drawLine (cx + 5 * std::cos (a), cy + 5 * std::sin (a), cx + (r - 6) * std::cos (a), cy + (r - 6) * std::sin (a), 1.6f);
+        }
+
+        auto mf = fonts().mono (9.0f);
+        glowText (g, juce::String (i + 1).paddedLeft ('0', 2) + " " + st, mf, info.state == 0 ? juce::Colour (0xff8a8a8a) : c,
+                  { cx - slotW * 0.5f, cy + r + 4, slotW, 11 }, juce::Justification::centred, 0.15f);
+        if (info.state == HoldoverProcessor::tapeRecording || info.state == HoldoverProcessor::tapePlaying)
+            glowText (g, paramName (info.param), mf, col::dim, { cx - slotW * 0.5f, cy + r + 15, slotW, 11 }, juce::Justification::centred, 0.1f);
+    }
+}
+
+void TapeDeck::mouseDown (const juce::MouseEvent& e)
+{
+    const int i = juce::jlimit (0, HoldoverProcessor::numTapes - 1, (int) (e.position.x / ((float) getWidth() / HoldoverProcessor::numTapes)));
+    proc.tapeClick (i);
+    repaint();
 }
 
 // ---- Column ----------------------------------------------------------------------------
@@ -603,7 +729,7 @@ Panel::Panel (HoldoverProcessor& p) : proc (p)
     auto* wob = new FxLine (s, "wobon", "wow", "WOBBLE", jpStr ("\xe6\x8f\xba\xe5\x8b\x95"), "WOW");
     auto* comp = new FxLine (s, "compon", "compthr", "COMP", jpStr ("\xe5\x9c\xa7\xe7\xb8\xae"), "THRESHOLD");
     auto* verb = new FxLine (s, "verbon", "verbmix", "REVERB", jpStr ("\xe6\xae\x8b\xe9\x9f\xbf"), "AMOUNT");
-    for (auto* f : { tube, wob, comp, verb }) own (f);
+    for (auto* f : { tube, wob, comp, verb }) { own (f); fxParamRows.push_back (&f->row); }
 
     plateBtn = new Toggle ("PLATE", jpStr ("\xe6\x9d\xbf"), col::green);
     springBtn = new Toggle ("SPRING", jpStr ("\xe7\x99\xba\xe6\x9d\xa1"), col::green);
@@ -629,6 +755,14 @@ Panel::Panel (HoldoverProcessor& p) : proc (p)
     }
     left.sections.push_back ({ "03", "COLOUR", jpStr ("\xe8\x89\xb2\xe5\xbd\xa9"), { tube, wob, comp, verb, pair }, { 28, 28, 28, 28, 24 } });
 
+    tapeDeck = std::make_unique<TapeDeck> (proc, [this] (int ix)
+    {
+        for (auto& r : rows) if (r->paramIndex() == ix) return r->getLabel();
+        for (auto* f : fxParamRows) if (f->paramIndex() == ix) return f->getLabel();
+        return juce::String ("-");
+    });
+    left.sections.push_back ({ "07", "TAPE", jpStr ("\xe9\x8c\xb2\xe9\x9f\xb3"), { tapeDeck.get() }, { 66 } });
+
     right.sections = {
         { "04", "RHYTHM", jpStr ("\xe5\xbe\x8b\xe5\x8b\x95"),
           { row ("division", "STEP", "\xe6\xad\xa9\xe5\xb9\x85"), row ("barsmin", "BARS MIN", "\xe6\x9c\x80\xe5\xb0\x8f"),
@@ -650,6 +784,15 @@ Panel::Panel (HoldoverProcessor& p) : proc (p)
         for (auto* c : sec.items) left.addAndMakeVisible (c);
     for (auto& sec : right.sections)
         for (auto* c : sec.items) right.addAndMakeVisible (c);
+
+    auto hook = [this] (ParamRow& r)
+    {
+        r.onGestureStart = [this, &r] (float v) { proc.tapeGestureStart (r.paramIndex(), v); };
+        r.onGestureValue = [this, &r] (float v) { proc.tapeGestureValue (r.paramIndex(), v); };
+        r.onGestureEnd = [this, &r] { proc.tapeGestureEnd (r.paramIndex()); };
+    };
+    for (auto& r : rows) hook (*r);
+    for (auto* f : fxParamRows) hook (*f);
 
     addAndMakeVisible (sigil);
     matrix = std::make_unique<MatrixView> (vis, s.getParameter ("editband"));
@@ -720,6 +863,16 @@ void Panel::updateVis()
 void Panel::timerCallback()
 {
     updateVis();
+    tapeDeck->t = vis.t;
+    tapeDeck->repaint();
+    auto showLoop = [this] (ParamRow& r)
+    {
+        const int ix = r.paramIndex();
+        const bool on = proc.loopDrives (ix);
+        r.setLoop (on, on ? proc.loopValue (ix) : 0.0f);
+    };
+    for (auto& r : rows) showLoop (*r);
+    for (auto* f : fxParamRows) showLoop (*f);
     sigil.repaint();
     matrix->repaint();
     repaint (394, 18, 806, 104);

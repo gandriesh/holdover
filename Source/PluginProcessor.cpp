@@ -167,6 +167,8 @@ HoldoverProcessor::HoldoverProcessor()
 {
     for (auto* id : bandParamIds)
         apvts.addParameterListener (id, this);
+    for (int i = 0; i < maxParams; ++i) { loopVal[i] = 0.0f; loopOn[i] = false; held[i] = false; }
+    for (auto& t : tapes) t.data.assign ((size_t) (tapeRate * tapeMaxSeconds) + 4, 0.0f);
     startTimerHz (20);
 }
 
@@ -187,12 +189,22 @@ bool HoldoverProcessor::isBusesLayoutSupported (const BusesLayout& layouts) cons
 
 void HoldoverProcessor::prepareToPlay (double sampleRate, int)
 {
+    sampleRateForTapes = sampleRate;
     engine.prepare (sampleRate);
 }
 
 holdover::Params HoldoverProcessor::readParams() const
 {
-    auto f = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
+    auto f = [this] (const char* id)
+    {
+        if (auto* prm = apvts.getParameter (id))
+        {
+            const int ix = prm->getParameterIndex();
+            if (ix >= 0 && ix < maxParams && loopOn[ix].load (std::memory_order_relaxed) && ! held[ix].load (std::memory_order_relaxed))
+                return prm->convertFrom0to1 (loopVal[ix].load (std::memory_order_relaxed));
+        }
+        return apvts.getRawParameterValue (id)->load();
+    };
     auto i = [&] (const char* id) { return (int) std::round (f (id)); };
     holdover::Params p;
     p.delayQuarters = delayQuarters[juce::jlimit (0, delayNames.size() - 1, i ("time"))];
@@ -275,6 +287,7 @@ void HoldoverProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
     }
 
+    runTapes (n);
     const auto params = readParams();
     uiNum.store (t.num, std::memory_order_relaxed);
     uiDen.store (t.den, std::memory_order_relaxed);
@@ -352,6 +365,8 @@ void HoldoverProcessor::getStateInformation (juce::MemoryBlock& destData)
         bands.addChild (t, -1, nullptr);
     }
     state.addChild (bands, -1, nullptr);
+    state.removeChild (state.getChildWithName ("TAPES"), nullptr);
+    saveTapes (state);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -380,11 +395,206 @@ void HoldoverProcessor::setStateInformation (const void* data, int sizeInBytes)
         o.seed = (int) t.getProperty ("seed", 0);
     }
     state.removeChild (bands, nullptr);
+    loadTapes (state.getChildWithName ("TAPES"));
+    state.removeChild (state.getChildWithName ("TAPES"), nullptr);
 
     syncingBandParams = true;
     apvts.replaceState (state);
     syncingBandParams = false;
     editBandShown = -1; // timer re-syncs the band sliders
+}
+
+// --- tape machines -------------------------------------------------------------------
+
+HoldoverProcessor::TapeInfo HoldoverProcessor::getTapeInfo (int i) const
+{
+    TapeInfo info;
+    if (i < 0 || i >= numTapes) return info;
+    const auto& t = tapes[i];
+    info.state = t.state.load();
+    info.param = t.param;
+    info.lengthSec = (float) t.len / (float) tapeRate;
+    info.phaseSec = t.uiPhase.load();
+    if (info.state == tapeRecording)
+        info.recSec = (float) ((juce::Time::getMillisecondCounterHiRes() - t.recStartMs) / 1000.0);
+    return info;
+}
+
+void HoldoverProcessor::clearTape (Tape& t)
+{
+    const juce::SpinLock::ScopedLockType sl (tapeLock);
+    if (t.param >= 0 && t.param < maxParams) loopOn[t.param] = false;
+    t.state = tapeEmpty;
+    t.param = -1;
+    t.len = 0;
+    t.phase = 0;
+    t.events.clear();
+}
+
+void HoldoverProcessor::tapeClick (int i)
+{
+    if (i < 0 || i >= numTapes) return;
+    auto& t = tapes[i];
+    switch (t.state.load())
+    {
+        case tapeEmpty: t.state = tapeArmed; break;
+        case tapeArmed: t.state = tapeEmpty; break;
+        case tapeRecording: break; // finishes when the knob is released
+        case tapePlaying: clearTape (t); break;
+        default: break;
+    }
+}
+
+void HoldoverProcessor::tapeGestureStart (int ix, float norm)
+{
+    if (ix < 0 || ix >= maxParams) return;
+    held[ix] = true; // the hand wins over any loop on this knob
+    for (auto& t : tapes)
+        if (t.state.load() == tapeRecording) return; // one recording at a time
+    for (auto& t : tapes)
+    {
+        if (t.state.load() != tapeArmed) continue;
+        // a new recording takes this knob over from any older loop
+        for (auto& o : tapes)
+            if (&o != &t && o.state.load() == tapePlaying && o.param == ix) clearTape (o);
+        t.param = ix;
+        t.events.clear();
+        t.recStartMs = juce::Time::getMillisecondCounterHiRes();
+        t.events.push_back ({ 0.0, norm });
+        t.state = tapeRecording;
+        return;
+    }
+}
+
+void HoldoverProcessor::tapeGestureValue (int ix, float norm)
+{
+    for (auto& t : tapes)
+    {
+        if (t.state.load() != tapeRecording || t.param != ix) continue;
+        const double el = (juce::Time::getMillisecondCounterHiRes() - t.recStartMs) / 1000.0;
+        t.events.push_back ({ el, norm });
+        if (el >= tapeMaxSeconds) finishRecording (t); // memory full: loop starts, hand still wins until release
+    }
+}
+
+void HoldoverProcessor::tapeGestureEnd (int ix)
+{
+    for (auto& t : tapes)
+        if (t.state.load() == tapeRecording && t.param == ix)
+        {
+            const double el = (juce::Time::getMillisecondCounterHiRes() - t.recStartMs) / 1000.0;
+            if (! t.events.empty()) t.events.push_back ({ juce::jmin ((double) tapeMaxSeconds, el), t.events.back().second });
+            finishRecording (t);
+        }
+    if (ix >= 0 && ix < maxParams) held[ix] = false;
+}
+
+void HoldoverProcessor::finishRecording (Tape& t)
+{
+    const double total = juce::jlimit (0.05, (double) tapeMaxSeconds, t.events.empty() ? 0.05 : t.events.back().first);
+    const int len = juce::jlimit (2, (int) t.data.size(), (int) std::round (total * tapeRate));
+    std::vector<float> d ((size_t) len);
+    size_t e = 0;
+    for (int k = 0; k < len; ++k)
+    {
+        const double tk = (double) k / tapeRate;
+        while (e + 1 < t.events.size() && t.events[e + 1].first <= tk) ++e;
+        if (e + 1 < t.events.size())
+        {
+            const auto& a = t.events[e];
+            const auto& b = t.events[e + 1];
+            const double span = juce::jmax (1.0e-6, b.first - a.first);
+            d[(size_t) k] = (float) (a.second + (b.second - a.second) * juce::jlimit (0.0, 1.0, (tk - a.first) / span));
+        }
+        else
+            d[(size_t) k] = t.events.empty() ? 0.0f : t.events[e].second;
+    }
+    {
+        const juce::SpinLock::ScopedLockType sl (tapeLock);
+        std::copy (d.begin(), d.end(), t.data.begin());
+        t.len = len;
+        t.phase = 0;
+        t.state = tapePlaying;
+    }
+    t.events.clear();
+}
+
+void HoldoverProcessor::runTapes (int numSamples)
+{
+    const juce::SpinLock::ScopedTryLockType sl (tapeLock);
+    if (! sl.isLocked()) return; // keep last values this block
+    bool used[maxParams] = {};
+    const double dt = numSamples / juce::jmax (1.0, sampleRateForTapes);
+    for (auto& t : tapes)
+    {
+        if (t.state.load (std::memory_order_relaxed) != tapePlaying || t.len < 2 || t.param < 0 || t.param >= maxParams) continue;
+        const double length = (double) t.len / tapeRate;
+        t.phase = std::fmod (t.phase + dt, length);
+        const double pos = t.phase * tapeRate;
+        const int i0 = (int) pos % t.len;
+        const int i1 = (i0 + 1) % t.len;
+        const float fr = (float) (pos - std::floor (pos));
+        loopVal[t.param].store (t.data[(size_t) i0] + fr * (t.data[(size_t) i1] - t.data[(size_t) i0]), std::memory_order_relaxed);
+        used[t.param] = true;
+        t.uiPhase.store ((float) t.phase, std::memory_order_relaxed);
+    }
+    for (int i = 0; i < maxParams; ++i)
+        loopOn[i].store (used[i], std::memory_order_relaxed);
+}
+
+bool HoldoverProcessor::loopDrives (int ix) const
+{
+    return ix >= 0 && ix < maxParams && loopOn[ix].load() && ! held[ix].load();
+}
+
+float HoldoverProcessor::loopValue (int ix) const
+{
+    return ix >= 0 && ix < maxParams ? loopVal[ix].load() : 0.0f;
+}
+
+void HoldoverProcessor::saveTapes (juce::ValueTree& state) const
+{
+    juce::ValueTree tv ("TAPES");
+    auto& params = getParameters();
+    for (int i = 0; i < numTapes; ++i)
+    {
+        const auto& t = tapes[i];
+        if (t.state.load() != tapePlaying || t.param < 0 || t.param >= params.size()) continue;
+        auto* rp = dynamic_cast<juce::RangedAudioParameter*> (params[t.param]);
+        if (rp == nullptr) continue;
+        juce::StringArray vals;
+        for (int k = 0; k < t.len; ++k) vals.add (juce::String (t.data[(size_t) k], 4));
+        juce::ValueTree c ("TAPE");
+        c.setProperty ("slot", i, nullptr);
+        c.setProperty ("param", rp->getParameterID(), nullptr);
+        c.setProperty ("data", vals.joinIntoString (","), nullptr);
+        tv.addChild (c, -1, nullptr);
+    }
+    state.addChild (tv, -1, nullptr);
+}
+
+void HoldoverProcessor::loadTapes (const juce::ValueTree& tv)
+{
+    for (auto& t : tapes) clearTape (t);
+    if (! tv.isValid()) return;
+    for (auto c : tv)
+    {
+        const int slot = c.getProperty ("slot", -1);
+        if (slot < 0 || slot >= numTapes) continue;
+        auto* prm = apvts.getParameter (c.getProperty ("param").toString());
+        if (prm == nullptr) continue;
+        juce::StringArray vals;
+        vals.addTokens (c.getProperty ("data").toString(), ",", {});
+        auto& t = tapes[slot];
+        const int len = juce::jmin (vals.size(), (int) t.data.size());
+        if (len < 2) continue;
+        const juce::SpinLock::ScopedLockType sl (tapeLock);
+        for (int k = 0; k < len; ++k) t.data[(size_t) k] = juce::jlimit (0.0f, 1.0f, vals[k].getFloatValue());
+        t.len = len;
+        t.param = prm->getParameterIndex();
+        t.phase = 0;
+        t.state = tapePlaying;
+    }
 }
 
 juce::AudioProcessorEditor* HoldoverProcessor::createEditor()
