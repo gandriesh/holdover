@@ -1,0 +1,12 @@
+Holdover — установка на Mac
+
+1. Скопируйте:
+   Holdover.component  ->  ~/Library/Audio/Plug-Ins/Components/
+   Holdover.vst3       ->  ~/Library/Audio/Plug-Ins/VST3/
+
+2. Снимите карантин macOS (плагин без платной подписи Apple), в Терминале:
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/Holdover.component
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Holdover.vst3
+
+3. Ableton: Settings > Plug-Ins > включите "Use Audio Units v2" и/или "Use VST3 System Folders",
+   нажмите Rescan. Holdover появится в Plug-Ins > Audio Units / VST3 > Andriesh Gandrabur.
