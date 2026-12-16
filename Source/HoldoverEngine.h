@@ -22,7 +22,7 @@ struct Params
     bool hold = false;           // freeze delay buffer
 
     // resonator bank
-    int bands = 16;
+    int bands = 8;
     float lowFreq = 80.0f, highFreq = 8000.0f;
     float resonance = 0.5f; // 0..1
     float stereo = 0.5f;    // 0..1 band panning spread

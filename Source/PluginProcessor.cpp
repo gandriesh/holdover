@@ -72,7 +72,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HoldoverProcessor::createLay
     add (std::make_unique<APB> (PID { "hold", 1 }, "Hold", false));
 
     // Resonator bank
-    add (std::make_unique<API> (PID { "bands", 1 }, "Bands", holdover::kMinBands, holdover::kMaxBands, 16));
+    add (std::make_unique<API> (PID { "bands", 1 }, "Bands", holdover::kMinBands, holdover::kMaxBands, 8));
     add (std::make_unique<APF> (PID { "lowfreq", 1 }, "Low Freq", hzRange (20.0f, 2000.0f), 80.0f,
                                 juce::AudioParameterFloatAttributes().withLabel ("Hz")));
     add (std::make_unique<APF> (PID { "highfreq", 1 }, "High Freq", hzRange (300.0f, 20000.0f), 8000.0f,

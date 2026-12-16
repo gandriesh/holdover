@@ -173,6 +173,38 @@ private:
     juce::Rectangle<float> gridArea;
 };
 
+// ---- small square button ("?", "X") ----------------------------------------------
+class SquareButton : public juce::Button
+{
+public:
+    explicit SquareButton (juce::String t) : juce::Button (t) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+};
+
+// ---- legend overlay -------------------------------------------------------------------
+class ManualOverlay : public juce::Component
+{
+public:
+    ManualOverlay();
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    std::function<void()> onClose;
+
+private:
+    struct Content : public juce::Component
+    {
+        int layout (int width);
+        void paint (juce::Graphics&) override;
+        struct Item { juce::Rectangle<float> nameR, textR; juce::String name; juce::TextLayout text; bool heading = false; juce::String jp; };
+        std::vector<Item> items;
+    };
+    juce::Rectangle<int> frame;
+    Content content;
+    juce::Viewport viewport;
+    SquareButton closeBtn { "CLOSE  X" };
+};
+
 // ---- the whole 1200x860 panel ----------------------------------------------------
 class Panel : public juce::Component, private juce::Timer
 {
@@ -200,6 +232,8 @@ private:
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttonAtts;
     std::unique_ptr<juce::ParameterAttachment> verbTypeAtt;
     Toggle* verbBtns[3] {};
+    SquareButton helpBtn { "?" };
+    ManualOverlay manual;
     LambdaView statusView, maskView;
     juce::Path titleHold, titleOver;
     float titleBarX = 0, titleOverX = 0, titleOverBottom = 0;

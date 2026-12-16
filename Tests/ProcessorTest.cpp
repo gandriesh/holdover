@@ -113,6 +113,17 @@ int main()
             juce::PNGImageFormat().writeImageToStream (img, os);
             check (img.getWidth() == (int) (1200 * scale), "editor renders");
         }
+        ed->setSize (1200, 860);
+        if (auto* help = dynamic_cast<juce::Button*> (ed->getChildComponent (0)->findChildWithID ("help")))
+            help->triggerClick();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+        {
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            juce::File f ("/home/claude/editor_manual.png");
+            f.deleteFile();
+            juce::FileOutputStream os (f);
+            juce::PNGImageFormat().writeImageToStream (img, os);
+        }
     }
     printf (fails ? "FAILED\n" : "ALL PASSED\n");
     return fails;

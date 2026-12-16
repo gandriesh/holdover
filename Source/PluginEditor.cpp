@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
+#include "ManualText.h"
 
 namespace hv
 {
@@ -590,9 +591,8 @@ void SigilView::paintContent (juce::Graphics& g)
               fonts().mono (11.0f), col::green, { 14, 28, 400, 14 }, juce::Justification::centredLeft);
     glowText (g, vis.sigilCode(), fonts().mono (11.0f), col::dim, { 380, 412, 194, 14 }, juce::Justification::centredRight);
     if (p.hold)
-        glowText (g, "HOLD - BUFFER FROZEN", fonts().mono (11.0f), col::red, { 14, 396, 300, 14 }, juce::Justification::centredLeft);
-    glowText (g, lite ? "VISUALS: LITE (CLICK FOR FULL)" : "VISUALS: FULL (CLICK FOR LITE)", fonts().mono (10.0f),
-              lite ? col::orange2 : juce::Colour (0xff6a6a6a), { 14, 414, 300, 12 }, juce::Justification::centredLeft, 0.0f);
+        glowText (g, "HOLD - BUFFER FROZEN", fonts().mono (11.0f), col::red, { 14, 412, 300, 14 }, juce::Justification::centredLeft);
+
 
     g.restoreState();
 }
@@ -663,6 +663,132 @@ void MatrixView::mouseDown (const juce::MouseEvent& e)
     editBandParam->setValueNotifyingHost (editBandParam->convertTo0to1 ((float) (band + 1)));
     editBandParam->endChangeGesture();
     repaint();
+}
+
+// ---- SquareButton -------------------------------------------------------------------------------
+void SquareButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
+{
+    auto r = getLocalBounds().toFloat().reduced (1.5f);
+    g.setColour (juce::Colours::black);
+    g.fillRect (getLocalBounds());
+    g.setColour (col::orange.withAlpha (highlighted || down ? 0.35f : 0.18f));
+    g.fillRect (r);
+    g.setColour (col::orange);
+    g.drawRect (r, 1.5f);
+    glowText (g, getButtonText(), fonts().mono (getButtonText().length() > 1 ? 12.0f : 17.0f), col::white, r, juce::Justification::centred, 0.25f);
+}
+
+// ---- ManualOverlay --------------------------------------------------------------------------------
+ManualOverlay::ManualOverlay()
+{
+    setInterceptsMouseClicks (true, true);
+    viewport.setViewedComponent (&content, false);
+    viewport.setScrollBarsShown (true, false);
+    viewport.setScrollBarThickness (8);
+    viewport.getVerticalScrollBar().setColour (juce::ScrollBar::thumbColourId, col::orange);
+    addAndMakeVisible (viewport);
+    addAndMakeVisible (closeBtn);
+    closeBtn.onClick = [this] { if (onClose) onClose(); };
+}
+
+void ManualOverlay::resized()
+{
+    frame = getLocalBounds().reduced (110, 50);
+    closeBtn.setBounds (frame.getRight() - 112, frame.getY() + 14, 96, 28);
+    auto vr = frame.reduced (24, 0).withTrimmedTop (60).withTrimmedBottom (18);
+    viewport.setBounds (vr);
+    content.setSize (vr.getWidth() - 12, content.layout (vr.getWidth() - 12));
+}
+
+void ManualOverlay::mouseDown (const juce::MouseEvent& e)
+{
+    if (! frame.contains (e.getPosition()) && onClose) onClose();
+}
+
+void ManualOverlay::paint (juce::Graphics& g)
+{
+    g.fillAll (juce::Colours::black.withAlpha (0.82f));
+    auto f = frame.toFloat();
+    g.setColour (juce::Colour (0xff050505));
+    g.fillRect (f);
+    g.setColour (col::orange.withAlpha (0.3f));
+    g.drawRect (f.expanded (2), 4.0f);
+    g.setColour (col::orange);
+    g.drawRect (f, 2.0f);
+    // hazard strip on top
+    g.saveState();
+    g.reduceClipRegion (frame.getX() + 2, frame.getY() + 2, frame.getWidth() - 4, 8);
+    for (float x = f.getX() - 24; x < f.getRight() + 24; x += 24)
+    {
+        juce::Path st;
+        st.startNewSubPath (x, f.getY() + 10);
+        st.lineTo (x + 12, f.getY() + 10);
+        st.lineTo (x + 22, f.getY());
+        st.lineTo (x + 10, f.getY());
+        st.closeSubPath();
+        g.fillPath (st);
+    }
+    g.restoreState();
+    auto tf = fonts().serif (26.0f);
+    glowText (g, "LEGEND", tf, col::white, { f.getX() + 24, f.getY() + 14, 160, 34 }, juce::Justification::centredLeft, 0.15f);
+    glowText (g, juce::String (juce::CharPointer_UTF8 ("\xe5\x87\xa1\xe4\xbe\x8b")), fonts().serif (16.0f), col::orange2,
+              { f.getX() + 150, f.getY() + 20, 60, 28 }, juce::Justification::centredLeft);
+    glowText (g, "HOLDOVER - WHAT EVERY CONTROL DOES", fonts().mono (11.0f), col::dim, { f.getX() + 210, f.getY() + 22, 400, 24 }, juce::Justification::centredLeft);
+}
+
+int ManualOverlay::Content::layout (int width)
+{
+    items.clear();
+    const float nameW = 190.0f, textW = (float) width - nameW - 16.0f;
+    float y = 4;
+    const juce::Font body (juce::FontOptions (15.0f));
+    for (const auto& grp : manual::groups)
+    {
+        Item h;
+        h.heading = true;
+        h.name = grp.title;
+        h.jp = juce::String (juce::CharPointer_UTF8 (grp.jp));
+        h.nameR = { 0, y, (float) width, 30 };
+        items.push_back (std::move (h));
+        y += 38;
+        for (int i = 0; i < grp.count; ++i)
+        {
+            Item it;
+            it.name = juce::String (juce::CharPointer_UTF8 (grp.entries[i].name));
+            juce::AttributedString as;
+            as.append (juce::String (juce::CharPointer_UTF8 (grp.entries[i].text)), body, juce::Colour (0xffe6e6e6));
+            as.setLineSpacing (2.0f);
+            it.text.createLayout (as, textW);
+            const float th = juce::jmax (18.0f, it.text.getHeight());
+            it.nameR = { 0, y, nameW, 18 };
+            it.textR = { nameW + 16, y, textW, th };
+            y += th + 10;
+            items.push_back (std::move (it));
+        }
+        y += 10;
+    }
+    return (int) y + 10;
+}
+
+void ManualOverlay::Content::paint (juce::Graphics& g)
+{
+    for (auto& it : items)
+    {
+        if (it.heading)
+        {
+            auto tf = fonts().serif (19.0f);
+            const float tw = textWidth (tf, it.name);
+            glowText (g, it.name, tf, col::white, it.nameR.withWidth (tw + 10), juce::Justification::centredLeft, 0.15f);
+            glowText (g, it.jp, fonts().serif (12.0f), col::orange2, it.nameR.withX (tw + 14).withWidth (80), juce::Justification::centredLeft);
+            g.setColour (col::orange);
+            g.fillRect (it.nameR.getX(), it.nameR.getBottom(), it.nameR.getWidth(), 1.0f);
+            continue;
+        }
+        bool latin = true;
+        for (auto ch : it.name) if (ch > 0x7f && ch != 0xb7) latin = false;
+        glowText (g, it.name, latin ? fonts().mono (12.0f) : juce::Font (juce::FontOptions (13.0f)), col::orange2, it.nameR, juce::Justification::topLeft, 0.18f);
+        it.text.draw (g, it.textR);
+    }
 }
 
 // ---- Panel ------------------------------------------------------------------------------------
@@ -817,13 +943,6 @@ Panel::Panel (HoldoverProcessor& p) : proc (p)
     for (auto& r : rows) hook (*r);
     for (auto* f : fxParamRows) hook (*f);
 
-    sigil.onClick = [this]
-    {
-        sigil.lite = ! sigil.lite;
-        startTimerHz (sigil.lite ? 12 : 25);
-        sigil.repaint();
-    };
-    sigil.setMouseCursor (juce::MouseCursor::PointingHandCursor);
     addAndMakeVisible (sigil);
     matrix = std::make_unique<MatrixView> (vis, s.getParameter ("editband"));
     addAndMakeVisible (*matrix);
@@ -844,6 +963,12 @@ Panel::Panel (HoldoverProcessor& p) : proc (p)
     };
     addAndMakeVisible (statusView);
     addAndMakeVisible (maskView);
+    addAndMakeVisible (helpBtn);
+    helpBtn.setTitle ("Legend");
+    helpBtn.setComponentID ("help");
+    helpBtn.onClick = [this] { manual.setVisible (! manual.isVisible()); if (manual.isVisible()) manual.toFront (false); };
+    manual.onClose = [this] { manual.setVisible (false); };
+    addChildComponent (manual);
 
     // title paths (built once)
     {
@@ -872,7 +997,7 @@ Panel::Panel (HoldoverProcessor& p) : proc (p)
     }
 
     updateVis();
-    startTimerHz (25);
+    startTimerHz (12); // light on the CPU: visuals run at 12 frames per second
 }
 
 Panel::~Panel()
@@ -887,6 +1012,8 @@ void Panel::resized()
     right.setBounds (914, 140, 270, 704);
     sigil.setBounds (300, 140, 600, 438);
     statusView.setBounds (394, 18, 688, 104);
+    helpBtn.setBounds (354, 8, 28, 28);
+    manual.setBounds (getLocalBounds());
     maskView.setBounds (1084, 0, 116, 122);
     matrix->setBounds (300, 590, 600, 254);
 }
@@ -963,56 +1090,73 @@ void Panel::paintMask (juce::Graphics& g, juce::Rectangle<float> area)
     g.saveState();
     g.addTransform (juce::AffineTransform::scale (area.getWidth() / 104.0f, area.getHeight() / 112.0f).translated (area.getX(), area.getY()));
     auto P = [] (const char* d) { return juce::Drawable::parseSVGPath (d); };
-    auto glowFill = [&] (const juce::Path& p, juce::Colour c)
-    {
-        g.setColour (c.withAlpha (0.18f));
-        g.strokePath (p, juce::PathStrokeType (4.0f));
-        g.setColour (c);
-        g.fillPath (p);
-    };
     auto glowLine = [&] (const juce::Path& p, juce::Colour c, float w)
     {
-        g.setColour (c.withAlpha (0.12f));
-        g.strokePath (p, juce::PathStrokeType (w + 5.0f));
-        g.setColour (c.withAlpha (0.25f));
-        g.strokePath (p, juce::PathStrokeType (w + 2.5f));
+        g.setColour (c.withAlpha (0.18f));
+        g.strokePath (p, juce::PathStrokeType (w + 3.5f));
         g.setColour (c);
         g.strokePath (p, juce::PathStrokeType (w));
     };
-    glowFill (P ("M14 32 L2 16 L9 42 Z"), col::orange);
-    glowFill (P ("M90 32 L102 16 L95 42 Z"), col::orange);
-    auto face = P ("M52 6 L79 14 L91 33 L89 61 L79 83 L63 99 L52 105 L41 99 L25 83 L15 61 L13 33 L25 14 Z");
-    g.setColour (juce::Colour (0xff090909));
-    g.fillPath (face);
-    glowLine (face, col::orange, 2.2f);
-    glowLine (P ("M52 8 L52 27"), col::orange, 1.5f);
-    auto brow = P ("M22 35 L52 28 L82 35 L80 41 L52 35 L24 41 Z");
-    g.setColour (juce::Colour (0xff3a1600));
-    g.fillPath (brow);
-    glowLine (brow, col::orange2, 1.0f);
-    auto visor = P ("M19 45 L85 45 L80 56 L24 56 Z");
-    g.setColour (juce::Colours::black);
-    g.fillPath (visor);
-    glowLine (visor, col::orange, 1.6f);
-    const float seg[3] { vis.env (vis.bandOn (1, vis.step)), vis.env (vis.bandOn (0, vis.step)), vis.env (vis.bandOn (2, vis.step)) };
-    const float segX[3] { 27, 45, 62 }, segW[3] { 15, 14, 15 };
-    for (int i = 0; i < 3; ++i)
+    auto plate = [&] (const juce::Path& p, juce::Colour fill, juce::Colour edge, float w)
     {
-        const float a = 0.25f + 0.75f * seg[i];
-        auto rr = juce::Rectangle<float> (segX[i], 48.5f, segW[i], 4.0f);
-        g.setColour (col::green.withAlpha (a * 0.3f));
-        g.fillRect (rr.expanded (2.5f));
-        g.setColour (col::green.withAlpha (a));
-        g.fillRect (rr);
-    }
-    glowLine (P ("M24 60 L40 68 M80 60 L64 68"), col::orange, 1.6f);
-    auto mouth = P ("M40 72 L64 72 L60 93 L44 93 Z");
-    g.setColour (juce::Colour (0xff0d0d0d));
-    g.fillPath (mouth);
-    glowLine (mouth, col::orange2, 1.2f);
+        g.setColour (fill);
+        g.fillPath (p);
+        glowLine (p, edge, w);
+    };
     const float master = vis.env (vis.bandOn (0, vis.step));
-    glowLine (P ("M46 75 L46.8 90 M50 75 L50.4 90 M54 75 L53.6 90 M58 75 L57.2 90"),
-              master > 0.4f ? juce::Colour (0xffff3355) : juce::Colour (0xff5a1020), 1.8f);
+
+    // antennas with blinking tips
+    glowLine (P ("M7 34 L7 17 M97 34 L97 17"), col::orange, 1.4f);
+    for (float x : { 7.0f, 97.0f })
+    {
+        g.setColour ((master > 0.4f ? col::red : juce::Colour (0xff4a0a14)).withAlpha (0.35f));
+        g.fillEllipse (x - 4.5f, 10.5f, 9, 9);
+        g.setColour (master > 0.4f ? juce::Colour (0xffff3355) : juce::Colour (0xff4a0a14));
+        g.fillEllipse (x - 2.5f, 12.5f, 5, 5);
+    }
+    // ear modules
+    for (float x : { 2.0f, 92.0f })
+    {
+        juce::Path ear;
+        ear.addRectangle (x, 34, 10, 32);
+        plate (ear, juce::Colour (0xff0b0b0b), col::orange, 1.2f);
+        g.setColour (col::orange2.withAlpha (0.8f));
+        for (float y : { 42.0f, 50.0f, 58.0f }) g.fillRect (x + 2, y, 6.0f, 1.2f);
+    }
+    // head shell
+    plate (P ("M26 8 L78 8 L90 20 L90 80 L78 100 L26 100 L14 80 L14 20 Z"), juce::Colour (0xff090909), col::orange, 2.2f);
+    // forehead plate with seam
+    plate (P ("M32 13 L72 13 L68 26 L36 26 Z"), juce::Colour (0xff3a1600), col::orange2, 1.0f);
+    glowLine (P ("M52 13 L52 26"), col::orange2, 0.8f);
+    // rivets
+    g.setColour (col::orange2);
+    for (auto pt : { juce::Point<float> (21, 21), { 83, 21 }, { 21, 87 }, { 83, 87 } })
+        g.fillEllipse (pt.x - 1.8f, pt.y - 1.8f, 3.6f, 3.6f);
+    // visor with a scanning LED bar
+    juce::Path visor;
+    visor.addRoundedRectangle (20.0f, 32.0f, 64.0f, 17.0f, 3.0f);
+    plate (visor, juce::Colours::black, col::orange, 1.6f);
+    const float scan = (std::sin ((float) vis.t * 2.6f) * 0.5f + 0.5f) * 7.0f;
+    for (int i = 0; i < 8; ++i)
+    {
+        const float e = vis.env (vis.bandOn (juce::jmin (vis.N - 1, i * vis.N / 8), vis.step));
+        const float a = juce::jlimit (0.12f, 1.0f, juce::jmax (1.0f - std::abs ((float) i - scan) * 0.75f, e * 0.7f));
+        auto cell = juce::Rectangle<float> (24.0f + (float) i * 7.0f, 36.5f, 5.0f, 8.0f);
+        g.setColour (col::green.withAlpha (a * 0.35f));
+        g.fillRect (cell.expanded (1.5f));
+        g.setColour (col::green.withAlpha (a));
+        g.fillRect (cell);
+    }
+    // cheek seams
+    glowLine (P ("M18 56 L30 64 M86 56 L74 64"), col::orange, 1.4f);
+    // mouth grille with slats lit by the main gate
+    juce::Path mouth;
+    mouth.addRectangle (34.0f, 66.0f, 36.0f, 22.0f);
+    plate (mouth, juce::Colour (0xff0d0d0d), col::orange2, 1.2f);
+    g.setColour (master > 0.4f ? juce::Colour (0xffff3355) : juce::Colour (0xff5a1020));
+    for (float y : { 70.0f, 74.0f, 78.0f, 82.0f }) g.fillRect (37.0f, y, 30.0f, 1.8f);
+    // chin bar
+    glowLine (P ("M40 94 L64 94"), col::orange, 2.0f);
     g.restoreState();
 }
 
