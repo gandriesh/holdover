@@ -6,56 +6,55 @@ namespace hv::manual
 struct Entry { const char* name; const char* text; };
 struct Group { const char* title; const char* jp; const Entry* entries; int count; };
 
-// Russian text, UTF-8.
 static const Entry delayEntries[] {
-    { "TIME", u8"Время повтора в долях такта по темпу Ableton: от 1/64 до 2 тактов. T — триоль, D — с точкой." },
-    { "GLIDE", u8"Как быстро меняется время при повороте TIME. Мало — почти мгновенно; много — головка медленно «плывёт», и высота повторов уходит вверх или вниз, как у ленточного дилея." },
-    { "FEEDBACK", u8"Сколько сигнала возвращается в дилей: сколько повторов и как долго они живут." },
-    { "HOLD", u8"Замораживает то, что сейчас в дилее: повторы крутятся бесконечно, новый звук не записывается." },
+    { "TIME", u8"Repeat time as a note value synced to Ableton's tempo, from 1/64 to 2 bars. T = triplet, D = dotted." },
+    { "GLIDE", u8"How fast the delay reaches a new TIME. Short = almost instant; long = the tape head drifts slowly and the repeats bend up or down in pitch, like a tape delay." },
+    { "FEEDBACK", u8"How much signal goes back into the delay: how many repeats and how long they live." },
+    { "HOLD", u8"Freezes what is in the delay right now: the repeats loop forever and no new sound is recorded." },
 };
 static const Entry resEntries[] {
-    { "BANDS", u8"На сколько резонансных полос делится сигнал (3–128). У каждой полосы свой гейт и свой ритм." },
-    { "LOW FREQ / HIGH FREQ", u8"Нижняя и верхняя частоты банка; полосы распределены между ними равномерно по октавам." },
-    { "RESONANCE", u8"Острота полос. Мало — мягкий фильтр; много — полосы «звенят» и поют нотами, как резонатор или синт." },
-    { "STEREO", u8"Разводит полосы по панораме влево и вправо." },
+    { "BANDS", u8"How many resonant bands the signal is split into (3-128). Every band has its own gate and its own rhythm." },
+    { "LOW FREQ / HIGH FREQ", u8"Lowest and highest band frequencies; the bands are spread evenly in octaves between them." },
+    { "RESONANCE", u8"How sharp the bands are. Low = gentle filters; high = the bands ring and sing notes like a resonator or a synth." },
+    { "STEREO", u8"Spreads the bands across the stereo field." },
 };
 static const Entry colourEntries[] {
-    { "TUBE · DRIVE", u8"Ламповая сатурация. DRIVE — сколько грязи. Стоит внутри петли: каждый следующий повтор чуть плотнее." },
-    { "WOBBLE · WOW", u8"Ленточное плавание высоты тона. WOW — глубина медленного плавания (плюс быстрое дрожание flutter)." },
-    { "COMP · THRESHOLD", u8"Компрессор на мокром сигнале. Чем ниже порог, тем сильнее сжатие и плотнее хвосты." },
-    { "REVERB · AMOUNT", u8"Ревербератор после гейтов; AMOUNT — сколько его подмешивать." },
-    { "PLATE / SPRING / SPACE", u8"Тип ревербератора: студийная плита, гитарная пружина с «бойнг» или длинный дрейфующий космос." },
+    { "TUBE · DRIVE", u8"Tube saturation. DRIVE sets how much. It sits inside the feedback loop, so every repeat gets a little thicker." },
+    { "WOBBLE · WOW", u8"Tape pitch drift. WOW sets the depth of the slow drift (plus a fast flutter)." },
+    { "COMP · THRESHOLD", u8"Compressor on the wet signal. The lower the threshold, the harder it squeezes and the denser the tails." },
+    { "REVERB · AMOUNT", u8"Reverb after the gates; AMOUNT sets how much is mixed in." },
+    { "PLATE / SPRING / SPACE", u8"Reverb type: a studio plate, a guitar-amp spring with its boing, or a long drifting cosmic space." },
 };
 static const Entry tapeEntries[] {
-    { "TAPE", u8"Шесть ленточных машин, каждая запоминает движение одной ручки до 10 секунд. Клик по пустой катушке — ожидание (мигает красным). Возьмитесь за любой ползунок — пошла запись, оранжевая дуга показывает оставшуюся память. Отпустили — движение сразу играет петлёй (зелёная катушка, метка на ползунке). Возьмётесь за эту ручку рукой — петля уступает, пока держите. Клик по зелёной катушке стирает петлю." },
+    { "TAPE", u8"Six tape machines; each one remembers the movement of one knob for up to 10 seconds. Click an empty reel to arm it (it blinks red). Grab any slider and recording starts; the orange arc shows the memory left. Let go and the movement loops at once (green reel, a marker on the slider). Grab that knob yourself and the loop steps aside while you hold it. Click a green reel to erase its loop." },
 };
 static const Entry rhythmEntries[] {
-    { "STEP", u8"Размер одного шага гейтов: от 1/4 до 1/32 (T — триоль)." },
-    { "BARS MIN / MAX", u8"Длина цикла ритма у полос, от 2 до 8 тактов. Каждая полоса берёт свою длину из этого диапазона, поэтому полосы расходятся как полиритмы." },
-    { "DENSITY", u8"Сколько шагов открыто: от тишины до сплошного звука." },
-    { "VARIATION", u8"Насколько полосы непохожи: 0 — все играют один ритм, 100% — у каждой свой." },
-    { "GATE", u8"Сколько длится открытый шаг: от короткого щелчка до всей длины шага." },
-    { "SWING", u8"Сдвигает каждый второй шаг — грув." },
-    { "GROOVE SPREAD", u8"Даёт каждой полосе свой свинг, чтобы они «дышали» по-разному." },
-    { "SEED", u8"Номер варианта случайного ритма. Один и тот же номер всегда даёт тот же рисунок; другой номер — новый «бросок кубиков» при тех же настройках." },
+    { "STEP", u8"Length of one gate step, from 1/4 to 1/32 (T = triplet)." },
+    { "BARS MIN / MAX", u8"Rhythm cycle length for the bands, 2 to 8 bars. Each band picks its own length from this range, so the bands drift apart like polyrhythms." },
+    { "DENSITY", u8"How many steps are open, from silence to a constant sound." },
+    { "VARIATION", u8"How different the bands are: 0 = all play the same rhythm, 100% = each has its own." },
+    { "GATE", u8"How long an open step lasts, from a short click to the full step." },
+    { "SWING", u8"Delays every second step for groove." },
+    { "GROOVE SPREAD", u8"Gives every band its own swing so they breathe differently." },
+    { "SEED", u8"Picks one variant of the random rhythm. The same number always gives the same pattern; a different number is a new roll of the dice with the same settings." },
 };
 static const Entry envEntries[] {
-    { "ATTACK", u8"Как быстро открывается гейт: щелчок или плавный наплыв." },
-    { "ATTACK RANDOM", u8"Разброс атаки между полосами: одни щёлкают, другие наплывают." },
-    { "FADE OUT", u8"Как долго гаснет полоса после закрытия гейта." },
-    { "FADE RANDOM", u8"Разброс затухания между полосами." },
+    { "ATTACK", u8"How fast a gate opens: a click or a slow swell." },
+    { "ATTACK RANDOM", u8"Spreads attack times across the bands: some click, some swell." },
+    { "FADE OUT", u8"How long a band takes to fade after its gate closes." },
+    { "FADE RANDOM", u8"Spreads fade times across the bands." },
 };
 static const Entry outEntries[] {
-    { "DRY / WET", u8"Баланс исходного и обработанного сигнала." },
-    { "OUTPUT", u8"Общая громкость на выходе. Мягкий ограничитель не даёт выходу улететь выше примерно +6 дБ." },
+    { "DRY / WET", u8"Balance between the original and the processed sound." },
+    { "OUTPUT", u8"Overall output level. A soft limiter keeps the output from jumping above about +6 dB." },
 };
 static const Entry screenEntries[] {
-    { "SIGIL", u8"Знак, который вычисляется из всех настроек: число лепестков — BANDS, кольца-эхо — FEEDBACK и TIME, острота — RESONANCE, искажения — VARIATION и SEED. Пульсирует в ритм гейтов. Код справа внизу — «имя» текущего звука." },
-    { "GATE MATRIX", u8"Ритм полос на текущие 16 шагов: оранжевое — открыто, столбец — где сейчас воспроизведение. Клик по строке выбирает полосу для тонкой настройки (Band … в списке параметров Ableton)." },
-    { "SYNC · STEP · GATE", u8"Темп и размер из Ableton, текущий шаг и индикатор главного гейта." },
+    { "SIGIL", u8"A sign drawn from all the settings: petals = BANDS, echo rings = FEEDBACK and TIME, sharpness = RESONANCE, distortion = VARIATION and SEED. It pulses with the gates. The code in the corner is the name of the current sound." },
+    { "GATE MATRIX", u8"The bands' rhythm over the current 16 steps: orange = open, the bright column = the playhead. Click a row to pick that band for fine editing (the Band ... parameters in Ableton's list)." },
+    { "SYNC · STEP · GATE", u8"Tempo and time signature from Ableton, the current step, and the main gate light." },
 };
 static const Entry hiddenEntries[] {
-    { u8"В списке параметров Ableton", u8"Feedback Path, Flutter, Wow Rate, Wobble Target, Tube Warmth, Comp Ratio / Attack / Release / Makeup / Position, Reverb Size / Decay / Damping / Pre-delay, группы Low / Mid / High, Band … (настройки отдельной полосы), Envelope Seed." },
+    { "IN ABLETON'S LIST", u8"Feedback Path, Flutter, Wow Rate, Wobble Target, Tube Warmth, Comp Ratio / Attack / Release / Makeup / Position, Reverb Size / Decay / Damping / Pre-delay, Low / Mid / High groups, Band ... (single-band settings), Envelope Seed." },
 };
 
 static const Group groups[] {

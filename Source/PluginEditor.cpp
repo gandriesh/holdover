@@ -741,7 +741,7 @@ int ManualOverlay::Content::layout (int width)
     items.clear();
     const float nameW = 190.0f, textW = (float) width - nameW - 16.0f;
     float y = 4;
-    const juce::Font body (juce::FontOptions (15.0f));
+    const juce::Font body = fonts().mono (14.0f);
     for (const auto& grp : manual::groups)
     {
         Item h;
