@@ -959,7 +959,7 @@ Panel::Panel (HoldoverProcessor& p) : proc (p)
     maskView.painter = [this] (juce::Graphics& g)
     {
         g.fillAll (juce::Colour (0xff050505));
-        paintMask (g, { 5, 2, 106, 117 });
+        paintMask (g, { 5, 4, 106, 115 });
     };
     maskView.onClick = [this]
     {
@@ -1187,11 +1187,16 @@ void Panel::paintMask (juce::Graphics& g, juce::Rectangle<float> area)
         }
         default: // ARMOURED
         {
-            plate (P ("M86 78 L70 54 L34 44 L60 47 L42 18 L67 40 L68 10 L80 46 L94 72 Z"), juce::Colour (0xff2a1000), col::orange, 2.0f);
-            plate (P ("M114 78 L130 54 L166 44 L140 47 L158 18 L133 40 L132 10 L120 46 L106 72 Z"), juce::Colour (0xff2a1000), col::orange, 2.0f);
-            glowLine (P ("M80 70 L66 50 M120 70 L134 50"), col::orange2, 1.0f);
-            dot (34, 44, 2.8f, tip (0)); dot (42, 18, 2.8f, tip (1)); dot (68, 10, 2.8f, tip (2));
-            dot (166, 44, 2.8f, tip (2)); dot (158, 18, 2.8f, tip (0)); dot (132, 10, 2.8f, tip (1));
+            // HOOK antlers: sweep wide, then the tip hooks back inward
+            {
+                auto left = P ("M90 76 C64 66 38 52 22 24 C16 14 20 6 30 2 C26 12 28 20 36 30 C50 44 66 50 80 54 L68 38 L84 52 C88 60 92 66 96 72 Z");
+                auto right = left;
+                right.applyTransform (juce::AffineTransform::scale (-1.0f, 1.0f).translated (200.0f, 0.0f));
+                plate (left, juce::Colour (0xff2a1000), col::orange, 2.0f);
+                plate (right, juce::Colour (0xff2a1000), col::orange, 2.0f);
+            }
+            dot (30, 3, 2.8f, tip (0)); dot (68, 38, 2.8f, tip (1));
+            dot (170, 3, 2.8f, tip (1)); dot (132, 38, 2.8f, tip (2));
             plate (P ("M72 86 L34 70 L62 104 Z M128 86 L166 70 L138 104 Z"), juce::Colour (0xff1a0b00), col::orange, 1.6f);
             plate (P ("M72 76 L128 76 L142 104 L124 166 L100 200 L76 166 L58 104 Z"), juce::Colour (0xff090909), col::orange, 2.6f);
             plate (P ("M80 82 L120 82 L114 96 L86 96 Z"), juce::Colour (0xff3a1600), col::orange2, 1.0f);
