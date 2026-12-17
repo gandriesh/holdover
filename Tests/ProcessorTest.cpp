@@ -114,6 +114,22 @@ int main()
             check (img.getWidth() == (int) (1200 * scale), "editor renders");
         }
         ed->setSize (1200, 860);
+        for (int m = 0; m < 3; ++m)
+        {
+            p.maskStyle = m;
+            auto img = ed->createComponentSnapshot ({ 1080, 0, 120, 124 }, true, 3.0f);
+            juce::File f ("/home/claude/mask_" + juce::String (m) + ".png");
+            f.deleteFile();
+            juce::FileOutputStream os (f);
+            juce::PNGImageFormat().writeImageToStream (img, os);
+        }
+        {
+            p.maskStyle = 2;
+            juce::MemoryBlock mb; p.getStateInformation (mb);
+            HoldoverProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
+            check (q.maskStyle.load() == 2, "emblem choice saved with the project");
+            p.maskStyle = 0;
+        }
         if (auto* help = dynamic_cast<juce::Button*> (ed->getChildComponent (0)->findChildWithID ("help")))
             help->triggerClick();
         juce::MessageManager::getInstance()->runDispatchLoopUntil (200);

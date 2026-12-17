@@ -38,6 +38,7 @@ public:
     const holdover::Engine& getEngine() const { return engine; }
     std::atomic<int> uiNum { 4 }, uiDen { 4 };
     std::atomic<double> uiBlockTimeMs { 0.0 };
+    std::atomic<int> maskStyle { 0 }; // emblem: 0 armoured stag, 1 circuit stag, 2 glyph stag (saved with the project)
 
     // ---- tape machines: loop recordings of one knob each ------------------------
     static constexpr int numTapes = 6;

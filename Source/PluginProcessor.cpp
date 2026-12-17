@@ -370,6 +370,7 @@ void HoldoverProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.addChild (bands, -1, nullptr);
     state.removeChild (state.getChildWithName ("TAPES"), nullptr);
     saveTapes (state);
+    state.setProperty ("maskStyle", maskStyle.load(), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -399,6 +400,8 @@ void HoldoverProcessor::setStateInformation (const void* data, int sizeInBytes)
     }
     state.removeChild (bands, nullptr);
     loadTapes (state.getChildWithName ("TAPES"));
+    maskStyle = juce::jlimit (0, 2, (int) state.getProperty ("maskStyle", 0));
+    state.removeProperty ("maskStyle", nullptr);
     state.removeChild (state.getChildWithName ("TAPES"), nullptr);
 
     syncingBandParams = true;

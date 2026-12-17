@@ -959,8 +959,15 @@ Panel::Panel (HoldoverProcessor& p) : proc (p)
     maskView.painter = [this] (juce::Graphics& g)
     {
         g.fillAll (juce::Colour (0xff050505));
-        paintMask (g, { 6, 5, 104, 112 });
+        paintMask (g, { 5, 2, 106, 117 });
     };
+    maskView.onClick = [this]
+    {
+        proc.maskStyle = (proc.maskStyle.load() + 1) % 3;
+        maskView.repaint();
+    };
+    maskView.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    maskView.setTitle ("Emblem (click to change)");
     addAndMakeVisible (statusView);
     addAndMakeVisible (maskView);
     addAndMakeVisible (helpBtn);
@@ -1087,15 +1094,16 @@ void Panel::paintOverChildren (juce::Graphics& g)
 
 void Panel::paintMask (juce::Graphics& g, juce::Rectangle<float> area)
 {
+    // three original mechanical-stag emblems, drawn in a 200 x 220 design space
     g.saveState();
-    g.addTransform (juce::AffineTransform::scale (area.getWidth() / 104.0f, area.getHeight() / 112.0f).translated (area.getX(), area.getY()));
+    g.addTransform (juce::AffineTransform::scale (area.getWidth() / 200.0f, area.getHeight() / 220.0f).translated (area.getX(), area.getY()));
     auto P = [] (const char* d) { return juce::Drawable::parseSVGPath (d); };
     auto glowLine = [&] (const juce::Path& p, juce::Colour c, float w)
     {
         g.setColour (c.withAlpha (0.18f));
-        g.strokePath (p, juce::PathStrokeType (w + 3.5f));
+        g.strokePath (p, juce::PathStrokeType (w + 5.0f, juce::PathStrokeType::beveled));
         g.setColour (c);
-        g.strokePath (p, juce::PathStrokeType (w));
+        g.strokePath (p, juce::PathStrokeType (w, juce::PathStrokeType::beveled, juce::PathStrokeType::square));
     };
     auto plate = [&] (const juce::Path& p, juce::Colour fill, juce::Colour edge, float w)
     {
@@ -1103,60 +1111,99 @@ void Panel::paintMask (juce::Graphics& g, juce::Rectangle<float> area)
         g.fillPath (p);
         glowLine (p, edge, w);
     };
+    auto dot = [&] (float x, float y, float r, juce::Colour c)
+    {
+        g.setColour (c.withAlpha (0.3f));
+        g.fillEllipse (x - r * 2, y - r * 2, r * 4, r * 4);
+        g.setColour (c);
+        g.fillEllipse (x - r, y - r, r * 2, r * 2);
+    };
     const float master = vis.env (vis.bandOn (0, vis.step));
+    const bool hit = master > 0.4f;
+    const int k = (int) (((vis.step % 3) + 3) % 3);
+    auto tip = [&] (int i) { return i == k ? col::green : juce::Colour (0xff0f4a26); };
+    const juce::Colour eye = hit ? col::green : juce::Colour (0xff1d7a45);
+    const juce::Colour nose = hit ? juce::Colour (0xffff3355) : juce::Colour (0xff5a1020);
 
-    // antennas with blinking tips
-    glowLine (P ("M7 34 L7 17 M97 34 L97 17"), col::orange, 1.4f);
-    for (float x : { 7.0f, 97.0f })
+    switch (proc.maskStyle.load())
     {
-        g.setColour ((master > 0.4f ? col::red : juce::Colour (0xff4a0a14)).withAlpha (0.35f));
-        g.fillEllipse (x - 4.5f, 10.5f, 9, 9);
-        g.setColour (master > 0.4f ? juce::Colour (0xffff3355) : juce::Colour (0xff4a0a14));
-        g.fillEllipse (x - 2.5f, 12.5f, 5, 5);
+        case 1: // CIRCUIT
+        {
+            glowLine (P ("M88 70 L88 50 L70 50 L70 30 L50 30 M70 40 L56 40 L56 52 M88 50 L88 20 L76 20 M88 34 L98 34"), col::green, 1.8f);
+            glowLine (P ("M112 70 L112 50 L130 50 L130 30 L150 30 M130 40 L144 40 L144 52 M112 50 L112 20 L124 20 M112 34 L102 34"), col::green, 1.8f);
+            dot (50, 30, 3.2f, tip (0)); dot (56, 52, 3.2f, tip (1)); dot (76, 20, 3.2f, tip (2));
+            dot (150, 30, 3.2f, tip (2)); dot (144, 52, 3.2f, tip (0)); dot (124, 20, 3.2f, tip (1));
+            plate (P ("M76 80 L50 72 L70 96 Z M124 80 L150 72 L130 96 Z"), juce::Colour (0xff090909), col::orange, 1.6f);
+            plate (P ("M80 70 L120 70 L132 96 L118 170 L100 198 L82 170 L68 96 Z"), juce::Colour (0xff090909), col::orange, 2.6f);
+            juce::Path visor;
+            visor.addRoundedRectangle (72.0f, 100.0f, 56.0f, 12.0f, 3.0f);
+            plate (visor, juce::Colours::black, col::orange, 1.6f);
+            const float sx = 74.0f + (std::sin ((float) vis.t * 2.2f) * 0.5f + 0.5f) * 40.0f;
+            g.setColour (col::green.withAlpha (0.35f));
+            g.fillRect (sx - 2, 100.5f, 16.0f, 11.0f);
+            g.setColour (col::green);
+            g.fillRect (sx, 102.5f, 12.0f, 7.0f);
+            glowLine (P ("M100 70 L100 96 M100 116 L100 188"), col::orange2, 1.0f);
+            glowLine (P ("M86 128 L94 128 M106 128 L114 128 M88 140 L94 140 M106 140 L112 140 M90 152 L94 152 M106 152 L110 152"), col::orange2, 1.8f);
+            juce::Path core;
+            core.addEllipse (95, 175, 10, 10);
+            plate (core, juce::Colour (0xff0d0d0d), col::orange2, 1.2f);
+            dot (100, 180, hit ? 4.0f : 2.0f, nose);
+            break;
+        }
+        case 2: // GLYPH
+        {
+            glowLine (P ("M84 72 C52 66 30 44 34 12"), col::orange, 5.0f);
+            glowLine (P ("M116 72 C148 66 170 44 166 12"), col::orange, 5.0f);
+            glowLine (P ("M60 58 L46 46 M48 40 L34 36 M140 58 L154 46 M152 40 L166 36"), col::orange, 3.6f);
+            dot (34, 12, 3.2f, tip (0));
+            dot (166, 12, 3.2f, tip (0));
+            plate (P ("M62 74 L138 74 L100 200 Z"), juce::Colour (0xff090909), col::orange, 2.6f);
+            {
+                g.saveState();
+                g.reduceClipRegion (juce::Rectangle<int> (74, 80, 52, 9));
+                g.setColour (col::orange);
+                for (float x = 64.0f; x < 130.0f; x += 8.0f)
+                {
+                    juce::Path st;
+                    st.startNewSubPath (x, 89);
+                    st.lineTo (x + 4, 89);
+                    st.lineTo (x + 13, 80);
+                    st.lineTo (x + 9, 80);
+                    st.closeSubPath();
+                    g.fillPath (st);
+                }
+                g.restoreState();
+            }
+            plate (P ("M100 104 L112 118 L100 132 L88 118 Z"), juce::Colours::black, col::orange2, 1.6f);
+            g.setColour (eye.withAlpha (0.35f));
+            g.fillPath (P ("M100 107 L108 118 L100 129 L92 118 Z"));
+            g.setColour (eye);
+            g.fillPath (P ("M100 110 L106 118 L100 126 L94 118 Z"));
+            g.setColour (col::darkOrange);
+            for (float y = 140.0f; y < 184.0f; y += 6.0f) g.fillRect (99.4f, y, 1.2f, 3.0f);
+            dot (100, 190, hit ? 4.0f : 2.0f, nose);
+            break;
+        }
+        default: // ARMOURED
+        {
+            plate (P ("M86 78 L70 54 L34 44 L60 47 L42 18 L67 40 L68 10 L80 46 L94 72 Z"), juce::Colour (0xff2a1000), col::orange, 2.0f);
+            plate (P ("M114 78 L130 54 L166 44 L140 47 L158 18 L133 40 L132 10 L120 46 L106 72 Z"), juce::Colour (0xff2a1000), col::orange, 2.0f);
+            glowLine (P ("M80 70 L66 50 M120 70 L134 50"), col::orange2, 1.0f);
+            dot (34, 44, 2.8f, tip (0)); dot (42, 18, 2.8f, tip (1)); dot (68, 10, 2.8f, tip (2));
+            dot (166, 44, 2.8f, tip (2)); dot (158, 18, 2.8f, tip (0)); dot (132, 10, 2.8f, tip (1));
+            plate (P ("M72 86 L34 70 L62 104 Z M128 86 L166 70 L138 104 Z"), juce::Colour (0xff1a0b00), col::orange, 1.6f);
+            plate (P ("M72 76 L128 76 L142 104 L124 166 L100 200 L76 166 L58 104 Z"), juce::Colour (0xff090909), col::orange, 2.6f);
+            plate (P ("M80 82 L120 82 L114 96 L86 96 Z"), juce::Colour (0xff3a1600), col::orange2, 1.0f);
+            g.setColour (col::darkOrange);
+            g.drawLine (100, 96, 100, 186, 1.2f);
+            plate (P ("M70 106 L92 114 L90 121 L68 112 Z M130 106 L108 114 L110 121 L132 112 Z"), juce::Colours::black, col::orange, 1.4f);
+            glowLine (P ("M73 110 L89 116 M127 110 L111 116"), eye, 3.0f);
+            glowLine (P ("M82 140 L100 132 L118 140 M86 154 L100 148 L114 154"), col::orange2, 1.2f);
+            plate (P ("M92 176 L108 176 L104 192 L96 192 Z"), juce::Colour (0xff0d0d0d), nose, 1.8f);
+            break;
+        }
     }
-    // ear modules
-    for (float x : { 2.0f, 92.0f })
-    {
-        juce::Path ear;
-        ear.addRectangle (x, 34, 10, 32);
-        plate (ear, juce::Colour (0xff0b0b0b), col::orange, 1.2f);
-        g.setColour (col::orange2.withAlpha (0.8f));
-        for (float y : { 42.0f, 50.0f, 58.0f }) g.fillRect (x + 2, y, 6.0f, 1.2f);
-    }
-    // head shell
-    plate (P ("M26 8 L78 8 L90 20 L90 80 L78 100 L26 100 L14 80 L14 20 Z"), juce::Colour (0xff090909), col::orange, 2.2f);
-    // forehead plate with seam
-    plate (P ("M32 13 L72 13 L68 26 L36 26 Z"), juce::Colour (0xff3a1600), col::orange2, 1.0f);
-    glowLine (P ("M52 13 L52 26"), col::orange2, 0.8f);
-    // rivets
-    g.setColour (col::orange2);
-    for (auto pt : { juce::Point<float> (21, 21), { 83, 21 }, { 21, 87 }, { 83, 87 } })
-        g.fillEllipse (pt.x - 1.8f, pt.y - 1.8f, 3.6f, 3.6f);
-    // visor with a scanning LED bar
-    juce::Path visor;
-    visor.addRoundedRectangle (20.0f, 32.0f, 64.0f, 17.0f, 3.0f);
-    plate (visor, juce::Colours::black, col::orange, 1.6f);
-    const float scan = (std::sin ((float) vis.t * 2.6f) * 0.5f + 0.5f) * 7.0f;
-    for (int i = 0; i < 8; ++i)
-    {
-        const float e = vis.env (vis.bandOn (juce::jmin (vis.N - 1, i * vis.N / 8), vis.step));
-        const float a = juce::jlimit (0.12f, 1.0f, juce::jmax (1.0f - std::abs ((float) i - scan) * 0.75f, e * 0.7f));
-        auto cell = juce::Rectangle<float> (24.0f + (float) i * 7.0f, 36.5f, 5.0f, 8.0f);
-        g.setColour (col::green.withAlpha (a * 0.35f));
-        g.fillRect (cell.expanded (1.5f));
-        g.setColour (col::green.withAlpha (a));
-        g.fillRect (cell);
-    }
-    // cheek seams
-    glowLine (P ("M18 56 L30 64 M86 56 L74 64"), col::orange, 1.4f);
-    // mouth grille with slats lit by the main gate
-    juce::Path mouth;
-    mouth.addRectangle (34.0f, 66.0f, 36.0f, 22.0f);
-    plate (mouth, juce::Colour (0xff0d0d0d), col::orange2, 1.2f);
-    g.setColour (master > 0.4f ? juce::Colour (0xffff3355) : juce::Colour (0xff5a1020));
-    for (float y : { 70.0f, 74.0f, 78.0f, 82.0f }) g.fillRect (37.0f, y, 30.0f, 1.8f);
-    // chin bar
-    glowLine (P ("M40 94 L64 94"), col::orange, 2.0f);
     g.restoreState();
 }
 

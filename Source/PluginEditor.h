@@ -106,7 +106,9 @@ class LambdaView : public juce::Component
 public:
     LambdaView() { setOpaque (true); }
     std::function<void (juce::Graphics&)> painter;
+    std::function<void()> onClick;
     void paint (juce::Graphics& g) override { if (painter) painter (g); }
+    void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
 };
 
 class Column : public juce::Component
